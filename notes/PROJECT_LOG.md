@@ -1276,3 +1276,6 @@ After author root: external/simplus-grid-tool/+SimplusGT/+Class/GridFormingVSI.m
 - 构建脚本增加重解析点防护、实际使用端口释放核查、版本绑定的运行旁证与构建摘要；案例操作、接线编辑和演示说明随包。新包使用独立版本号，不覆盖旧可用候选。最终统一验证与成品结果另行记录，不提前宣布发行完成。
 - 最终非MATLAB统一入口实际退出0：Python323项通过，生产构建、工程连接检查、案例/编辑器、启动器和真实浏览器均通过，PASS=6、FAIL=0、SKIP=1，输出VERIFY_ALL_OK_WITH_SKIPS。MATLAB未在本轮重跑，旧失败日志仍保留；最终日志为tmp/closeout-20261013/verification-final.log。
 - 整理记录另补重复执行保护：默认使用执行日期，同一记录已存在时另加时间戳；只列计划重跑后原记录哈希未变。未为这一检查再次删除任何目录。
+- 由干净提交1b6ab540e7b89529d13d16022bd8217cc32120da完成内部候选0.5.0-closeout-dev-20261013构建，不覆盖旧包。真实成品复算与退出通过，包含1个采样控制工况的14维谱检查；实际端口18080已释放，运行旁证与构建摘要按版本保留。
+- 最终ZIP71,960,740 bytes、解压目录165,175,618 bytes；SHA-256=0cdca235ddab81663cd80386fd31f230f0917829b85700a21ce0136c1624b775。独立逐条核查ZIP内1053个清单文件的大小与哈希，版本、干净提交、旁证指纹与无额外文件均一致，退出0并输出PACKAGE_ZIP_INTEGRITY_OK；第三方清单88项。
+- README、规划和成果索引更新当前候选及恢复入口results/test-reports/2026-10-13-closeout-runtime.md。ZIP仍属本地交付产物，不加入源码Git；未进行实际跨机/物理断网测试，未替团队选择许可证或创建正式公开发行版，没有制作PPT/PDF。

@@ -10,11 +10,11 @@
 
 ## 一、成果概览
 
-本项目已经形成四类可核查成果：论文基线复算与充分判据适用性评估、接口透明的分层构网型变流器模型、参数域与跨模型核查实验、便携式 Windows 分析软件候选。当前源码以 GitHub 默认分支 `main` 协同，旧 `v0.5.0-rc1` 包不含后续新增功能；与当前源码对应的新包、实际跨机使用、项目自有代码许可证、指导教师审阅和学院正式材料仍待完成。完全离线与无需开发环境的能力分别以相应环境下的测试为据。
+本项目已经形成四类可核查成果：论文基线复算与充分判据适用性评估、接口透明的分层构网型变流器模型、参数域与跨模型核查实验、便携式 Windows 分析软件候选。当前源码以 GitHub 默认分支 `main` 协同；2026-10-13内部候选对应干净源码 `1b6ab54`，本机成品与ZIP核查通过。旧 `v0.5.0-rc1` 包不含后续新增功能；实际跨机使用、项目自有代码许可证、指导教师审阅和学院正式材料仍待完成。完全离线与无需开发环境的能力分别以相应环境下的测试为据。
 
-### 2026-10-12 当前交付口径
+### 2026-10-13 当前交付口径
 
-下一步核查同一版本的“启动—导入—改参重算—比较—保存—导出—退出”，并由队友在另一台 Windows 电脑上实际使用。旧 M5 的强制断网、无开发环境资格和标记只用于理解历史记录，不作为源码协同前提。下表中的旧包编号、校验值和测试数量保留其日期与来源，不代表当前源码已经重新打包或完成全量验证。
+本机同一版本的“启动—导入—改参重算—比较—保存—导出—退出”已核查通过，接下来由队友在另一台 Windows 电脑上实际使用。旧 M5 的强制断网、无开发环境资格和标记只用于理解历史记录，不作为源码协同前提。下表中的旧包编号、校验值和测试数量保留其日期与来源；当前候选的独立记录见 C14，不将旧包成绩转写为新包通过记录。
 
 ## 二、核心成果及证据
 
@@ -33,12 +33,13 @@
 | C11 | 自动测试与证据边界 | 2026-08-27历史Python回归270项通过；同阶段前端构建、启动器和真实浏览器通过，MATLAB冻结候选128项通过。当前数量与结果以有日期的测试报告为准 | [`docs/software/VERIFICATION.md`](../software/VERIFICATION.md)、[`results/test-reports/`](../../results/test-reports/)、[`backend/tests/`](../../backend/tests/)、[`tests/`](../../tests/) | `powershell.exe -File .\scripts\verify_all.ps1 -NoBootstrap` | Python、浏览器与 MATLAB 验证不同实现；分层运行记录不能冒充同一次统一入口执行 |
 | C12 | Windows 历史内部候选 | `v0.5.0-rc1` 从干净提交 `6ca0b75` 构建，ZIP SHA-256为 `40c3248…329e1a`，当时本机整包功能链通过；不包含当前新增功能 | [`docs/software/V050_RC1_TEAMMATE_ACCEPTANCE_HANDOFF.md`](../software/V050_RC1_TEAMMATE_ACCEPTANCE_HANDOFF.md)、[`docs/software/CROSS_MACHINE_ACCEPTANCE.md`](../software/CROSS_MACHINE_ACCEPTANCE.md)、[`docs/software/THIRD_PARTY_DISTRIBUTION_AUDIT.md`](../software/THIRD_PARTY_DISTRIBUTION_AUDIT.md) | 历史包内 `VERIFY_THIS_PC.cmd`；当前收尾范围见项目计划 | 仅证明该历史包的本机记录，不证明当前 `main` 新包或实际跨机流程已通过 |
 | C13 | 研究与开发过程记录 | 保存研究假设、失败路径、适用边界、版本演进和阶段总结 | [`notes/PROJECT_LOG.md`](../../notes/PROJECT_LOG.md)、[`docs/PROJECT_PLAN.md`](../PROJECT_PLAN.md)、[`docs/deliverables/gfm-stability-research-summary.md`](gfm-stability-research-summary.md)、[`docs/software/PROJECT_COMPLETION_AUDIT.md`](../software/PROJECT_COMPLETION_AUDIT.md) | 按日期、实验编号和文件链接回溯 | 日志中的阶段事实须以对应提交和原始结果为准；历史计划不等于最终完成状态 |
+| C14 | 2026-10-13内部结项候选 | `0.5.0-closeout-dev-20261013`由干净源码`1b6ab54`构建；323项Python测试与非MATLAB统一入口通过，成品复算、退出及ZIP1053文件哈希核对通过 | [本轮核查](../../results/test-reports/2026-10-13-closeout-runtime.md)、[本地目录说明](../software/LOCAL_WORKSPACE.md) | 解压本地ZIP，双击平台程序；包内CASE_WORKFLOW、NETWORK_EDITOR及DEMO说明 | 未进行实际跨机或物理断网测试，未重跑MATLAB，不等同于完成公开发行权属决定 |
 
 ## 三、答辩建议采用的三条主要结论
 
 1. 在作者固定模型与冻结参数域内，有限网格小增益—小相位充分判据能够确认部分闭环参考稳定样点，但存在保守的未覆盖区域；未覆盖本身不能判为失稳。
 2. 三状态低频模型适合解释同步主导模态，但在冻结42点网格的3个强网侧样点遗漏了16状态模型中的附加失稳模态，说明模型层级选择会改变稳定性分类。
-3. 项目把论文复算、模型层级对照、参数域实验、外部模型核查、报告导出和验证边界组织为软件工作台，使评委能够修改已有模型参数并查看可追溯结果。当前版本的便携包与跨机使用仍需按实际记录确认，不将界面功能表述为新的稳定性定理。
+3. 项目把论文复算、模型层级对照、参数域实验、外部模型核查、报告导出和验证边界组织为软件工作台，使评委能够修改已有模型参数并查看可追溯结果。当前候选已有本机成品记录，跨机仍需实际使用；不将界面功能表述为新的稳定性定理。
 
 以上均为“在给定模型、参数域和数值证据下”的阶段结论，不使用“首次”“完全复现”“真实稳定域”或“工程部署”等超出证据的表述。
 
