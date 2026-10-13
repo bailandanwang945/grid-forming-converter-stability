@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 from datetime import datetime, timezone
 import json
+from math import isfinite
 import platform
 from pathlib import Path
 import socket
@@ -52,8 +53,7 @@ def _find_available_port(
             return candidate
     last_candidate = min(preferred_port + maximum_attempts - 1, 65535)
     raise RuntimeError(
-        "No available local port was found from "
-        f"{preferred_port} to {last_candidate}."
+        f"No available local port was found from {preferred_port} to {last_candidate}."
     )
 
 
@@ -88,7 +88,7 @@ class _AssetReferenceParser(HTMLParser):
 def _verify_frontend(url: str) -> dict[str, object]:
     with urllib.request.urlopen(url, timeout=5.0) as response:
         html = response.read().decode("utf-8")
-        if response.status != 200 or "<div id=\"root\"></div>" not in html:
+        if response.status != 200 or '<div id="root"></div>' not in html:
             raise RuntimeError("Production index.html is unavailable or invalid.")
     parser = _AssetReferenceParser()
     parser.feed(html)
@@ -98,8 +98,12 @@ def _verify_frontend(url: str) -> dict[str, object]:
         if urlparse(reference).scheme in ("", "http", "https")
         and urlparse(urljoin(url, reference)).hostname in (HOST, "localhost")
     ]
-    if not any(reference.split("?", 1)[0].endswith(".js") for reference in local_assets):
-        raise RuntimeError("Production index.html does not reference a JavaScript bundle.")
+    if not any(
+        reference.split("?", 1)[0].endswith(".js") for reference in local_assets
+    ):
+        raise RuntimeError(
+            "Production index.html does not reference a JavaScript bundle."
+        )
     for reference in local_assets:
         asset_url = urljoin(url, reference)
         with urllib.request.urlopen(asset_url, timeout=5.0) as response:
@@ -138,9 +142,7 @@ def _verify_fig8_sensitivity(url: str) -> dict[str, object]:
         f"{url}/api/analysis/fig8-sensitivity", timeout=30.0
     ) as response:
         payload = json.loads(response.read().decode("utf-8"))
-    cases = {
-        case.get("case_id"): case for case in payload.get("cases", [])
-    }
+    cases = {case.get("case_id"): case for case in payload.get("cases", [])}
     unstable = cases.get("fig8_D_0p05", {})
     nine_point = next(
         (
@@ -156,8 +158,7 @@ def _verify_fig8_sensitivity(url: str) -> dict[str, object]:
         or payload.get("status") != "completed"
         or summary.get("baseline_reconstruction_exact") is not True
         or summary.get("common_scale_invariant_on_tested_range") is not True
-        or summary.get("stable_case_remains_covered_in_all_tested_settings")
-        is not True
+        or summary.get("stable_case_remains_covered_in_all_tested_settings") is not True
         or nine_point.get("detects_uncovered_region") is not False
         or nine_point.get("unobserved_full_grid_uncovered_points") != 75
     ):
@@ -300,9 +301,7 @@ def _verify_average_dq_workflow(url: str) -> dict[str, object]:
 
     scan_request = urllib.request.Request(
         f"{url}/api/average-dq/scan",
-        data=json.dumps(
-            {"preset_id": "average-dq-smib-verification"}
-        ).encode("utf-8"),
+        data=json.dumps({"preset_id": "average-dq-smib-verification"}).encode("utf-8"),
         headers={"Content-Type": "application/json"},
         method="POST",
     )
@@ -342,6 +341,81 @@ def _verify_average_dq_workflow(url: str) -> dict[str, object]:
     }
 
 
+def _verify_average_dq_sampled_command(url: str) -> dict[str, object]:
+    """Check one opt-in API computation without running a research scan."""
+    request_payload = {
+        "preset_id": "average-dq-smib-verification",
+        "sampling_periods_s": [0.0001],
+        "holding_frames": ["global-synchronous-dq"],
+        "delay_steps": [0],
+    }
+    request = urllib.request.Request(
+        f"{url}/api/experimental/average-dq/sampled-command",
+        data=json.dumps(request_payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=30.0) as response:
+        payload = json.loads(response.read().decode("utf-8"))
+
+    def finite_numbers(value: object) -> bool:
+        if isinstance(value, dict):
+            return all(finite_numbers(item) for item in value.values())
+        if isinstance(value, list):
+            return all(finite_numbers(item) for item in value)
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return isfinite(value)
+        return True
+
+    comparisons = payload.get("comparisons", [])
+    comparison = comparisons[0] if len(comparisons) == 1 else {}
+    sampled = comparison.get("references", {}).get("sampled_command", {})
+    provenance = payload.get("provenance", {})
+    spectrum = sampled.get("spectrum", [])
+    if (
+        response.status != 200
+        or payload.get("schema_version") != "experimental-sampled-command-api/1.0"
+        or payload.get("comparison_count") != 1
+        or comparison.get("schema_version")
+        != "average-dq-sampled-command-experimental/1.0"
+        or comparison.get("sampling_period_s") != 0.0001
+        or comparison.get("holding_frame") != "global-synchronous-dq"
+        or comparison.get("delay_steps") != 0
+        or sampled.get("dimension") != 14
+        or len(spectrum) != 14
+        or any(
+            not isinstance(pair, list)
+            or len(pair) != 2
+            or any(
+                not isinstance(value, (int, float)) or isinstance(value, bool)
+                for value in pair
+            )
+            for pair in spectrum
+        )
+        or not isinstance(sampled.get("metric_per_s"), (int, float))
+        or isinstance(sampled.get("metric_per_s"), bool)
+        or not finite_numbers(payload)
+        or provenance.get("paper_fixture") is not False
+        or provenance.get("result_table_lookup") is not False
+        or comparison.get("theorem_status") != "not-evaluated-by-sampled-api"
+    ):
+        raise RuntimeError("Packaged average-dq sampled-command verification failed.")
+    return {
+        "status": "passed",
+        "api_schema_version": payload["schema_version"],
+        "comparison_schema_version": comparison["schema_version"],
+        "comparison_count": payload["comparison_count"],
+        "sampling_period_s": comparison["sampling_period_s"],
+        "holding_frame": comparison["holding_frame"],
+        "delay_steps": comparison["delay_steps"],
+        "sampled_state_dimension": sampled["dimension"],
+        "finite_numeric_output": True,
+        "paper_fixture": provenance["paper_fixture"],
+        "result_table_lookup": provenance["result_table_lookup"],
+        "theorem_status": comparison["theorem_status"],
+    }
+
+
 def _verify_average_dq_port_identification(url: str) -> dict[str, object]:
     request_payload = {"preset_id": "average-dq-smib-verification"}
     request = urllib.request.Request(
@@ -369,10 +443,8 @@ def _verify_average_dq_port_identification(url: str) -> dict[str, object]:
         or summary.get("maximum_magnitude_relative_error", 1.0) >= 0.01
         or summary.get("maximum_phase_error_deg", 1.0) >= 1.0
         or summary.get("maximum_harmonic_residual_ratio", 1.0) >= 0.02
-        or summary.get("maximum_voltage_matrix_condition_number", 1.0e9)
-        >= 100.0
-        or amplitude_check.get("maximum_element_relative_difference", 1.0)
-        >= 1.0e-3
+        or summary.get("maximum_voltage_matrix_condition_number", 1.0e9) >= 100.0
+        or amplitude_check.get("maximum_element_relative_difference", 1.0) >= 1.0e-3
         or scope.get("physical_validation") is not False
         or scope.get("emt_validation") is not False
     ):
@@ -404,13 +476,9 @@ def _verify_average_dq_port_identification(url: str) -> dict[str, object]:
         "source_amplitude_pu": contract["source_amplitude_pu"],
         "point_count": len(points),
         "passed": summary["passed"],
-        "maximum_magnitude_relative_error": summary[
-            "maximum_magnitude_relative_error"
-        ],
+        "maximum_magnitude_relative_error": summary["maximum_magnitude_relative_error"],
         "maximum_phase_error_deg": summary["maximum_phase_error_deg"],
-        "maximum_harmonic_residual_ratio": summary[
-            "maximum_harmonic_residual_ratio"
-        ],
+        "maximum_harmonic_residual_ratio": summary["maximum_harmonic_residual_ratio"],
         "maximum_voltage_matrix_condition_number": summary[
             "maximum_voltage_matrix_condition_number"
         ],
@@ -478,9 +546,7 @@ def _verify_mathworks_team_comparison(url: str) -> dict[str, object]:
     return {
         "run_id": payload["run_id"],
         "point_count": summary["point_count"],
-        "classification_agreement_count": summary[
-            "classification_agreement_count"
-        ],
+        "classification_agreement_count": summary["classification_agreement_count"],
         "classification_disagreement_count": summary[
             "classification_disagreement_count"
         ],
@@ -533,21 +599,18 @@ def _verify_average_dq_aligned_nonlinear_step(url: str) -> dict[str, object]:
             and {solver.get("method") for solver in solver_results}
             == {"Radau", "LSODA"}
             and all(
-                solver.get("outcome") == expected_outcome
-                for solver in solver_results
+                solver.get("outcome") == expected_outcome for solver in solver_results
             )
         )
     low_damping_solvers = point_map.get(0.6, {}).get("solver_results", [])
     mismatch_solvers = point_map.get(1.056, {}).get("solver_results", [])
     if (
         response.status != 200
-        or payload.get("schema_version")
-        != "gfm-average-dq-nonlinear-step-study/1.0"
+        or payload.get("schema_version") != "gfm-average-dq-nonlinear-step-study/1.0"
         or payload.get("status") != "completed"
         or summary.get("point_count") != 3
         or summary.get("solver_agreement_count") != 3
-        or summary.get("disagreement_coordinate_outcome")
-        != "converged_within_horizon"
+        or summary.get("disagreement_coordinate_outcome") != "converged_within_horizon"
         or not point_contract_passed
         or not all(
             solver.get("event_name") == "grid_current_limit"
@@ -577,9 +640,7 @@ def _verify_average_dq_aligned_nonlinear_step(url: str) -> dict[str, object]:
             str(damping): point_map[damping]["study_outcome"]
             for damping in expected_outcomes
         },
-        "disagreement_coordinate_outcome": summary[
-            "disagreement_coordinate_outcome"
-        ],
+        "disagreement_coordinate_outcome": summary["disagreement_coordinate_outcome"],
         "low_damping_exit_event": low_damping_solvers[0]["event_name"],
         "same_full_model_as_mathworks": scope["same_full_model_as_mathworks"],
         "diagnostic_exit_is_physical_instability": scope[
@@ -619,24 +680,16 @@ def _verify_sienna_test08_audit(url: str) -> dict[str, object]:
         is not False
         or len(readiness.get("blocking_conditions", [])) != 5
         or static_mapping.get("status") != "passed"
-        or static_contract.get("converted_reactance_pu_device_base")
-        != 0.0020625
-        or static_mapping.get("maximum_voltage_difference_abs_pu", 1.0)
-        > 1.0e-12
-        or static_scope.get(
-            "original_team_dynamic_line_isomorphic_to_source_network"
-        )
+        or static_contract.get("converted_reactance_pu_device_base") != 0.0020625
+        or static_mapping.get("maximum_voltage_difference_abs_pu", 1.0) > 1.0e-12
+        or static_scope.get("original_team_dynamic_line_isomorphic_to_source_network")
         is not False
         or loaded.get("status") != "passed"
         or loaded_contract.get("state_count") != 13
-        or loaded_summary.get("maximum_equilibrium_residual_inf", 1.0)
-        > 1.0e-8
-        or loaded_summary.get("maximum_state_matrix_difference_per_s", 1.0)
-        > 1.0e-5
-        or loaded_summary.get("minimum_static_network_effect_per_s", 0.0)
-        < 1.0e-3
-        or loaded_scope.get("original_full_model_eigenvalues_comparable")
-        is not False
+        or loaded_summary.get("maximum_equilibrium_residual_inf", 1.0) > 1.0e-8
+        or loaded_summary.get("maximum_state_matrix_difference_per_s", 1.0) > 1.0e-5
+        or loaded_summary.get("minimum_static_network_effect_per_s", 0.0) < 1.0e-3
+        or loaded_scope.get("original_full_model_eigenvalues_comparable") is not False
         or payload.get("common_modulation_delay", {}).get("status") != "passed"
         or payload.get("physical_modulation_lag", {}).get("status") != "passed"
         or payload.get("delay_approximation", {}).get("status") != "passed"
@@ -645,9 +698,7 @@ def _verify_sienna_test08_audit(url: str) -> dict[str, object]:
         or scope.get("julia_runtime_executed_on_this_machine") is not False
         or scope.get("team_16_state_model_validated_by_this_audit") is not False
     ):
-        raise RuntimeError(
-            "Packaged Sienna Test 08 layered-audit verification failed."
-        )
+        raise RuntimeError("Packaged Sienna Test 08 layered-audit verification failed.")
 
     return {
         "audit_schema_version": payload["schema_version"],
@@ -655,9 +706,7 @@ def _verify_sienna_test08_audit(url: str) -> dict[str, object]:
         "source_transcription_verified": scope[
             "source_equation_transcription_verified"
         ],
-        "julia_runtime_executed": scope[
-            "julia_runtime_executed_on_this_machine"
-        ],
+        "julia_runtime_executed": scope["julia_runtime_executed_on_this_machine"],
         "cross_model_comparison_status": readiness["status"],
         "blocking_condition_count": len(readiness["blocking_conditions"]),
         "static_network_reactance_pu_device_base": static_contract[
@@ -710,7 +759,9 @@ def run(
     evidence_file: str | None = None,
 ) -> int:
     if not _port_is_available(port):
-        print(f"[GFM] Port {port} is already in use. Close the other service and retry.")
+        print(
+            f"[GFM] Port {port} is already in use. Close the other service and retry."
+        )
         return 2
 
     url = f"http://{HOST}:{port}"
@@ -748,6 +799,7 @@ def run(
             "same_domain": _verify_domain_comparison(url),
             "reduced_order": _verify_reduced_order_workflow(url),
             "average_dq": _verify_average_dq_workflow(url),
+            "average_dq_sampled_command": _verify_average_dq_sampled_command(url),
             "average_dq_port_identification": (
                 _verify_average_dq_port_identification(url)
             ),

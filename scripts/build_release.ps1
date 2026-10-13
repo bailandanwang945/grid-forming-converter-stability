@@ -18,6 +18,8 @@ $SpecPath = Join-Path $ProjectRoot "packaging\gfm_windows.spec"
 $PackageName = "GFM-Stability-Platform-$Version-windows-x64"
 $PackagePath = Join-Path $ReleaseRoot $PackageName
 $ZipPath = "$PackagePath.zip"
+$RuntimeEvidencePath = "$PackagePath-runtime-evidence.json"
+$BuildSummaryPath = "$PackagePath-build-summary.json"
 
 function Write-Step([string]$Message) {
     Write-Host "[GFM Release] $Message" -ForegroundColor Cyan
@@ -47,6 +49,29 @@ function Assert-InReleaseRoot([string]$Path) {
     if (-not $ResolvedTarget.StartsWith($ResolvedRelease, [StringComparison]::OrdinalIgnoreCase)) {
         throw "Refusing to modify a path outside output\release: $ResolvedTarget"
     }
+    # Do not allow a junction/symlink to redirect a recursive delete.
+    $Ancestor = $ResolvedTarget
+    while ($Ancestor) {
+        if (Test-Path -LiteralPath $Ancestor) {
+            $Item = Get-Item -LiteralPath $Ancestor -Force
+            if ($Item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                throw "Refusing to modify a reparse-point path: $Ancestor"
+            }
+        }
+        $Ancestor = Split-Path -Parent $Ancestor
+    }
+    if (Test-Path -LiteralPath $ResolvedTarget -PathType Container) {
+        $Pending = [Collections.Generic.Queue[string]]::new()
+        $Pending.Enqueue($ResolvedTarget)
+        while ($Pending.Count -gt 0) {
+            foreach ($Item in Get-ChildItem -LiteralPath $Pending.Dequeue() -Force) {
+                if ($Item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                    throw "Refusing to delete a tree containing a reparse point: $($Item.FullName)"
+                }
+                if ($Item.PSIsContainer) { $Pending.Enqueue($Item.FullName) }
+            }
+        }
+    }
 }
 
 if ($Version -notmatch '^[0-9A-Za-z][0-9A-Za-z._-]{0,63}$') {
@@ -68,8 +93,9 @@ if ($Dirty -and -not $AllowDirtyWorktree) {
     throw "The Git worktree is dirty. Commit the intended release scope, or use -AllowDirtyWorktree only for a non-release development candidate."
 }
 
+Assert-InReleaseRoot $BuildRoot
 New-Item -ItemType Directory -Force -Path $ReleaseRoot | Out-Null
-foreach ($Path in @($BuildRoot, $DistRoot, $FrontendSnapshot, $PackagedSmokeEvidence, $PackagePath, $ZipPath)) {
+foreach ($Path in @($BuildRoot, $DistRoot, $FrontendSnapshot, $PackagedSmokeEvidence, $PackagePath, $ZipPath, $RuntimeEvidencePath, $BuildSummaryPath)) {
     Assert-InReleaseRoot $Path
     if (Test-Path $Path) {
         Remove-Item -LiteralPath $Path -Recurse -Force
@@ -141,6 +167,10 @@ Copy-Item -LiteralPath (Join-Path $ProjectRoot "packaging\WINDOWS_RELEASE_README
     -Destination (Join-Path $PackagePath "README.txt")
 Copy-Item -LiteralPath (Join-Path $ProjectRoot "docs\software\CASE_WORKFLOW.md") `
     -Destination (Join-Path $PackagePath "CASE_WORKFLOW.md")
+Copy-Item -LiteralPath (Join-Path $ProjectRoot "docs\software\NETWORK_EDITOR.md") `
+    -Destination (Join-Path $PackagePath "NETWORK_EDITOR.md")
+Copy-Item -LiteralPath (Join-Path $ProjectRoot "docs\deliverables\gfm-stability-demo-script.md") `
+    -Destination (Join-Path $PackagePath "DEMO.md")
 Copy-Item -LiteralPath (Join-Path $ProjectRoot "packaging\VERIFY_THIS_PC.cmd") `
     -Destination (Join-Path $PackagePath "VERIFY_THIS_PC.cmd")
 Copy-Item -LiteralPath (Join-Path $ProjectRoot "packaging\verify_this_pc.ps1") `
@@ -245,6 +275,18 @@ if (-not $SkipSmokeTest) {
         $SmokeEvidence.checks.average_dq.hierarchy_scan_agreement_count -ne 39 -or
         $SmokeEvidence.checks.average_dq.hierarchy_scan_disagreement_count -ne 3 -or
         $SmokeEvidence.checks.average_dq.report -ne "passed" -or
+        $SmokeEvidence.checks.average_dq_sampled_command.status -ne "passed" -or
+        $SmokeEvidence.checks.average_dq_sampled_command.api_schema_version -ne "experimental-sampled-command-api/1.0" -or
+        $SmokeEvidence.checks.average_dq_sampled_command.comparison_schema_version -ne "average-dq-sampled-command-experimental/1.0" -or
+        $SmokeEvidence.checks.average_dq_sampled_command.comparison_count -ne 1 -or
+        $SmokeEvidence.checks.average_dq_sampled_command.sampling_period_s -ne 0.0001 -or
+        $SmokeEvidence.checks.average_dq_sampled_command.holding_frame -ne "global-synchronous-dq" -or
+        $SmokeEvidence.checks.average_dq_sampled_command.delay_steps -ne 0 -or
+        $SmokeEvidence.checks.average_dq_sampled_command.sampled_state_dimension -ne 14 -or
+        $SmokeEvidence.checks.average_dq_sampled_command.finite_numeric_output -ne $true -or
+        $SmokeEvidence.checks.average_dq_sampled_command.paper_fixture -ne $false -or
+        $SmokeEvidence.checks.average_dq_sampled_command.result_table_lookup -ne $false -or
+        $SmokeEvidence.checks.average_dq_sampled_command.theorem_status -ne "not-evaluated-by-sampled-api" -or
         $SmokeEvidence.checks.sienna_test08_layered_audit.audit_schema_version -ne "gfm-sienna-test08-source-transcription-audit/2.3" -or
         $SmokeEvidence.checks.sienna_test08_layered_audit.source_state_count -ne 19 -or
         $SmokeEvidence.checks.sienna_test08_layered_audit.source_transcription_verified -ne $true -or
@@ -263,9 +305,15 @@ if (-not $SkipSmokeTest) {
         throw "Packaged runtime evidence verification failed."
     }
     Start-Sleep -Milliseconds 300
-    $Listener = Get-NetTCPConnection -LocalPort 18080 -State Listen -ErrorAction SilentlyContinue
+    $SmokePort = [int]$SmokeEvidence.port
+    if ($SmokePort -lt 1 -or $SmokePort -gt 65535) { throw "Invalid packaged smoke-test port." }
+    $Listener = Get-NetTCPConnection -LocalPort $SmokePort -State Listen -ErrorAction SilentlyContinue
     if ($Listener) {
-        throw "Packaged smoke test exited but port 18080 is still listening."
+        throw "Packaged smoke test exited but port $SmokePort is still listening."
+    }
+    Copy-Item -LiteralPath $PackagedSmokeEvidence -Destination $RuntimeEvidencePath
+    if ((Get-FileHash -LiteralPath $RuntimeEvidencePath).Hash -ne (Get-FileHash -LiteralPath $PackagedSmokeEvidence).Hash) {
+        throw "Unable to preserve packaged runtime evidence."
     }
 }
 
@@ -273,6 +321,22 @@ Write-Step "Creating the distributable ZIP archive..."
 Compress-Archive -LiteralPath $PackagePath -DestinationPath $ZipPath -CompressionLevel Optimal
 $ZipHash = (Get-FileHash -LiteralPath $ZipPath -Algorithm SHA256).Hash.ToLowerInvariant()
 $PackageBytes = (Get-ChildItem -LiteralPath $PackagePath -Recurse -File | Measure-Object Length -Sum).Sum
+$Summary = [ordered]@{
+    schemaVersion = "gfm-local-build-summary/1.0"
+    version = $Version
+    commit = $Commit
+    workingTreeDirty = $Dirty
+    builtAtUtc = $BuildTime
+    packageName = $PackageName
+    packageBytes = $PackageBytes
+    zipName = [IO.Path]::GetFileName($ZipPath)
+    zipBytes = (Get-Item -LiteralPath $ZipPath).Length
+    zipSha256 = $ZipHash
+    smokeTestExecuted = -not [bool]$SkipSmokeTest
+    runtimeEvidenceName = $(if ($SkipSmokeTest) { $null } else { [IO.Path]::GetFileName($RuntimeEvidencePath) })
+    runtimeEvidenceSha256 = $(if ($SkipSmokeTest) { $null } else { (Get-FileHash -LiteralPath $RuntimeEvidencePath).Hash.ToLowerInvariant() })
+}
+$Summary | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $BuildSummaryPath -Encoding UTF8
 
 Write-Step "Removing reproducible build intermediates..."
 foreach ($Path in @($BuildRoot, $DistRoot, $FrontendSnapshot, $MetadataPath, $PackagedSmokeEvidence)) {

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+from copy import deepcopy
+from io import BytesIO
 import socket
 import tempfile
 import unittest
@@ -9,12 +11,20 @@ from unittest.mock import patch
 
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse, Response
+from fastapi.testclient import TestClient
 
-from backend.launcher import _find_available_port, run
+from backend.api.sampled_command import router as sampled_command_router
+from backend.launcher import (
+    _find_available_port,
+    _verify_average_dq_sampled_command,
+    run,
+)
 
 
 def acceptance_app() -> FastAPI:
     app = FastAPI()
+    # Use the actual new router; the remaining legacy modules use fixed stubs.
+    app.include_router(sampled_command_router)
 
     @app.get("/api/health")
     def health() -> dict[str, str]:
@@ -23,8 +33,7 @@ def acceptance_app() -> FastAPI:
     @app.get("/")
     def index() -> HTMLResponse:
         return HTMLResponse(
-            '<!doctype html><div id="root"></div>'
-            '<script src="/assets/app.js"></script>'
+            '<!doctype html><div id="root"></div><script src="/assets/app.js"></script>'
         )
 
     @app.get("/assets/app.js")
@@ -67,9 +76,7 @@ def acceptance_app() -> FastAPI:
 
     @app.get("/api/reports/fig8-sensitivity")
     def fig8_sensitivity_report() -> HTMLResponse:
-        return HTMLResponse(
-            "漏检75个完整网格未覆盖样点；不评价论文连续全频定理"
-        )
+        return HTMLResponse("漏检75个完整网格未覆盖样点；不评价论文连续全频定理")
 
     @app.get("/api/comparison/fig8-domain")
     def comparison() -> dict:
@@ -123,9 +130,7 @@ def acceptance_app() -> FastAPI:
 
     @app.post("/api/reports/average-dq")
     def average_dq_report() -> HTMLResponse:
-        return HTMLResponse(
-            "端口互联误差；不是论文算例复现；不宣称完成工程模型确认"
-        )
+        return HTMLResponse("端口互联误差；不是论文算例复现；不宣称完成工程模型确认")
 
     @app.post("/api/average-dq/scan")
     def average_dq_scan() -> dict:
@@ -172,8 +177,7 @@ def acceptance_app() -> FastAPI:
     @app.post("/api/reports/average-dq-port-identification")
     def average_dq_port_identification_report() -> HTMLResponse:
         return HTMLResponse(
-            "Y=I·V⁻¹；不评价论文稳定性充分条件；"
-            "未完成硬件、硬件在环或可信 EMT 确认"
+            "Y=I·V⁻¹；不评价论文稳定性充分条件；未完成硬件、硬件在环或可信 EMT 确认"
         )
 
     @app.get("/api/evidence/mathworks-team-comparison")
@@ -223,7 +227,13 @@ def acceptance_app() -> FastAPI:
     def average_dq_aligned_nonlinear_step() -> dict:
         points = []
         for damping, outcome, event_name, power_settling, frequency_settling in (
-            (0.6, "departed_declared_diagnostic_range", "grid_current_limit", None, None),
+            (
+                0.6,
+                "departed_declared_diagnostic_range",
+                "grid_current_limit",
+                None,
+                None,
+            ),
             (1.056, "converged_within_horizon", None, 1.82, 2.11),
             (2.0, "converged_within_horizon", None, 0.75, 0.77),
         ):
@@ -315,6 +325,44 @@ def acceptance_app() -> FastAPI:
 
 
 class ReleaseLauncherTest(unittest.TestCase):
+    def test_sampled_command_rejects_nonfinite_or_fixture_outputs(self) -> None:
+        client = TestClient(acceptance_app())
+        response = client.post(
+            "/api/experimental/average-dq/sampled-command",
+            json={
+                "preset_id": "average-dq-smib-verification",
+                "sampling_periods_s": [0.0001],
+                "holding_frames": ["global-synchronous-dq"],
+                "delay_steps": [0],
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        actual = response.json()
+        for change in ("nonfinite", "fixture", "table", "count", "schema"):
+            with self.subTest(change=change):
+                bad = deepcopy(actual)
+                if change == "nonfinite":
+                    bad["comparisons"][0]["references"]["sampled_command"]["spectrum"][
+                        0
+                    ][0] = float("nan")
+                elif change == "fixture":
+                    bad["provenance"]["paper_fixture"] = True
+                elif change == "table":
+                    bad["provenance"]["result_table_lookup"] = True
+                elif change == "count":
+                    bad["comparison_count"] = 2
+                else:
+                    bad["schema_version"] = "unsupported"
+                fake = BytesIO(json.dumps(bad).encode("utf-8"))
+                fake.status = 200
+                with patch(
+                    "backend.launcher.urllib.request.urlopen", return_value=fake
+                ):
+                    with self.assertRaisesRegex(
+                        RuntimeError, "sampled-command verification failed"
+                    ):
+                        _verify_average_dq_sampled_command("http://127.0.0.1:1")
+
     def test_default_port_search_skips_an_existing_listener(self) -> None:
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
@@ -354,6 +402,16 @@ class ReleaseLauncherTest(unittest.TestCase):
             self.assertEqual(exit_code, 0)
             evidence = json.loads(evidence_path.read_text(encoding="utf-8"))
             self.assertEqual(evidence["status"], "passed")
+            sampled = evidence["checks"]["average_dq_sampled_command"]
+            self.assertEqual(sampled["status"], "passed")
+            self.assertEqual(
+                sampled["api_schema_version"], "experimental-sampled-command-api/1.0"
+            )
+            self.assertEqual(sampled["comparison_count"], 1)
+            self.assertEqual(sampled["sampled_state_dimension"], 14)
+            self.assertTrue(sampled["finite_numeric_output"])
+            self.assertFalse(sampled["paper_fixture"])
+            self.assertFalse(sampled["result_table_lookup"])
             self.assertEqual(
                 evidence["schema_version"],
                 "gfm-runtime-acceptance/1.7",
@@ -432,26 +490,18 @@ class ReleaseLauncherTest(unittest.TestCase):
                 "passed",
             )
             self.assertEqual(
-                evidence["checks"]["average_dq"][
-                    "hierarchy_scan_disagreement_count"
-                ],
+                evidence["checks"]["average_dq"]["hierarchy_scan_disagreement_count"],
                 3,
             )
             self.assertEqual(
-                evidence["checks"]["average_dq_port_identification"][
-                    "frequencies_hz"
-                ],
+                evidence["checks"]["average_dq_port_identification"]["frequencies_hz"],
                 [0.2, 2.0, 20.0],
             )
             self.assertTrue(
-                evidence["checks"]["average_dq_port_identification"][
-                    "passed"
-                ]
+                evidence["checks"]["average_dq_port_identification"]["passed"]
             )
             self.assertEqual(
-                evidence["checks"]["average_dq_port_identification"][
-                    "report"
-                ],
+                evidence["checks"]["average_dq_port_identification"]["report"],
                 "passed",
             )
 

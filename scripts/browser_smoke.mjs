@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import assert from 'node:assert/strict'
 import { resolve } from 'node:path'
 import { chromium } from '../apps/web/node_modules/playwright-core/index.mjs'
 
@@ -15,6 +16,16 @@ const baseUrl = process.env.GFM_BASE_URL ?? 'http://127.0.0.1:5173'
 const screenshotPath = resolve(process.env.GFM_SMOKE_OUTPUT ?? 'tmp/browser-smoke.png')
 const browser = await chromium.launch({ headless: true, executablePath })
 const page = await browser.newPage({ viewport: { width: 1600, height: 1100 }, deviceScaleFactor: 1 })
+const reducedAnalysisRequests = []
+page.on('request', request => {
+  if (new URL(request.url()).pathname === '/api/reduced-order/analyze') reducedAnalysisRequests.push(request.url())
+})
+const exportReducedCase = async () => {
+  const pending = page.waitForEvent('download')
+  await page.getByRole('button', { name: '保存案例', exact: true }).click()
+  const downloaded = await pending
+  return JSON.parse(readFileSync(await downloaded.path(), 'utf8'))
+}
 
 try {
   await page.goto(baseUrl, { waitUntil: 'networkidle' })
@@ -110,8 +121,12 @@ try {
   const initialBusNodeCount = await page.locator('.power-node.bus').count()
   await page.locator('.react-flow__edge[data-id^="line:"]').first().waitFor({ timeout: 5000 })
   const initialLineEdgeCount = await page.locator('.react-flow__edge[data-id^="line:"]').count()
-  const sourceBusHandle = page.locator('.react-flow__node').filter({ hasText: 'bus-gfm' }).locator('.react-flow__handle-right')
-  const targetBusHandle = page.locator('.react-flow__node').filter({ hasText: 'bus-grid' }).locator('.react-flow__handle-left')
+  // Adding a finite-impedance branch is distinct from joining buses by an
+  // ordinary ideal wire. Exercise the current explicit line tool and stable
+  // electrical entity/terminal identifiers rather than visible-label classes.
+  await page.getByTestId('network-connect-kind-line').click()
+  const sourceBusHandle = page.getByTestId('network-node-bus-gfm').locator('.react-flow__handle[data-handleid="east"]')
+  const targetBusHandle = page.getByTestId('network-node-bus-grid').locator('.react-flow__handle[data-handleid="west"]')
   await sourceBusHandle.dragTo(targetBusHandle, { force: true, timeout: 5000 })
   await page.waitForFunction(
     expected => document.querySelectorAll('.react-flow__edge[data-id^="line:"]').length === expected,
@@ -124,7 +139,27 @@ try {
     initialLineEdgeCount,
     { timeout: 5000 },
   )
-  await page.getByRole('button', { name: '母线', exact: true }).click()
+  await page.getByTestId('network-palette-bus').click()
+  const networkCanvas = page.getByTestId('network-graph-editor').locator('.network-graph-canvas')
+  await networkCanvas.scrollIntoViewIfNeeded()
+  const placementPoint = await networkCanvas.evaluate(element => {
+    const box = element.getBoundingClientRect()
+    for (const y of [0.12, 0.28, 0.44, 0.6, 0.76, 0.9]) {
+      for (const x of [0.1, 0.25, 0.4, 0.55, 0.7, 0.85, 0.95]) {
+        const point = { x: box.x + box.width * x, y: box.y + box.height * y }
+        if (point.x < 8 || point.x > innerWidth - 8 || point.y < 8 || point.y > innerHeight - 8) continue
+        const hit = document.elementFromPoint(point.x, point.y)
+        if (hit?.closest('.network-graph-canvas') === element && !hit.closest('.react-flow__node, .react-flow__edge')) return point
+      }
+    }
+    throw new Error('No visible empty canvas point was found for real bus placement.')
+  })
+  await page.mouse.click(placementPoint.x, placementPoint.y)
+  await page.waitForFunction(
+    expected => document.querySelectorAll('.power-node.bus').length === expected,
+    initialBusNodeCount + 1,
+    { timeout: 5000 },
+  )
   if (await page.locator('.power-node.bus').count() !== initialBusNodeCount + 1) {
     throw new Error('Graph editor did not add a bus to the electrical topology.')
   }
@@ -164,7 +199,7 @@ try {
   }
   await lineServiceSelect.selectOption('on')
   const restoredLineSummary = await page.getByTestId('topology-summary').innerText()
-  if (!restoredLineSummary.includes('结构校核通过') || !restoredLineSummary.includes('1/1 条线路投运')) {
+  if (!restoredLineSummary.includes('接线关系有效') || !restoredLineSummary.includes('1/1 条线路投运')) {
     throw new Error(`Restored line did not recover operational connectivity: ${restoredLineSummary}`)
   }
   await lineDetails.locator('summary').click()
@@ -224,19 +259,37 @@ try {
   writeFileSync(invalidLayoutCasePath, JSON.stringify(invalidLayoutCase), 'utf8')
   await page.getByTestId('reduced-view-editor').click()
   await page.locator('.model-editor details').filter({ hasText: '线路参数' }).locator('summary').click()
+  const caseBeforeSelfLoop = await exportReducedCase()
+  const requestsBeforeSelfLoop = reducedAnalysisRequests.length
   await page.getByLabel('末端').first().selectOption('bus-gfm')
-  await page.getByRole('button', { name: /验证拓扑并分析/ }).click()
-  await page.locator('.error').waitFor({ timeout: 15000 })
-  if (!(await page.locator('.error').innerText()).includes('首、末端节点不能相同')) {
+  await page.locator('.editor-message').filter({ hasText: '线路首末端不能为同一母线' }).waitFor({ timeout: 15000 })
+  if (!(await page.locator('.editor-message').innerText()).includes('原线路保持不变。')) {
     throw new Error('Invalid self-loop topology did not return an understandable validation error.')
   }
+  assert.deepEqual(await exportReducedCase(), caseBeforeSelfLoop, 'Refused self-loop reconnection must preserve the complete current case.')
+  assert.equal(reducedAnalysisRequests.length, requestsBeforeSelfLoop, 'The self-loop must be blocked before invoking the real solver.')
   await page.locator('select').first().selectOption('reduced-smib-stable')
   await page.waitForTimeout(150)
+  // Build a genuine edit-history entry before the rejected import. Failure
+  // must not overwrite electrical input, diagram, settings, or undo/redo.
+  await page.locator('.power-node.gfm').click()
+  await page.getByTestId('graph-inspector').getByLabel('阻尼 D / p.u.').fill('61')
+  const caseBeforeRejectedImport = await exportReducedCase()
+  const historyBeforeRejectedImport = {
+    undo: await page.getByTestId('network-undo').isEnabled(),
+    redo: await page.getByTestId('network-redo').isEnabled(),
+  }
+  assert.equal(historyBeforeRejectedImport.undo, true, 'A real parameter edit must establish undo history before rejection.')
   await page.locator('input.hidden-input').setInputFiles(invalidLayoutCasePath)
   await page.locator('.error').waitFor({ timeout: 15000 })
   if (!(await page.locator('.error').innerText()).includes('坐标必须是有限数值')) {
     throw new Error('Invalid diagram coordinates were not rejected with an understandable error.')
   }
+  assert.deepEqual(await exportReducedCase(), caseBeforeRejectedImport, 'Rejected import must preserve the complete current case.')
+  assert.deepEqual({
+    undo: await page.getByTestId('network-undo').isEnabled(),
+    redo: await page.getByTestId('network-redo').isEnabled(),
+  }, historyBeforeRejectedImport, 'Rejected import must preserve undo/redo availability.')
   await page.locator('input.hidden-input').setInputFiles(savedCasePath)
   const dampingInput = page.locator('.model-editor details').filter({ hasText: 'VSM 控制参数' }).getByLabel('阻尼 D / pu').first()
   let restoredDamping = Number(await dampingInput.inputValue())
