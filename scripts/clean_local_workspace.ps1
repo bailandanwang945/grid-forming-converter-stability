@@ -1,6 +1,6 @@
 param(
     [switch]$Apply,
-    [ValidatePattern('^\d{8}$')][string]$ArchiveDate = '20261012',
+    [ValidatePattern('^\d{8}$')][string]$ArchiveDate = (Get-Date -Format 'yyyyMMdd'),
     [ValidateRange(20, 600)][int]$MaxSeconds = 180
 )
 
@@ -21,6 +21,7 @@ $Rows = New-Object System.Collections.Generic.List[object]
 $ArchiveRelative = 'output/release/local-history/' + $ArchiveDate
 $ArchiveRoot = Join-Path $Root $ArchiveRelative
 $Mode = if ($Apply) { 'apply' } else { 'plan' }
+$RunStamp = [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffffffZ')
 
 function Test-Deadline {
     if ($Clock.Elapsed.TotalSeconds -gt $MaxSeconds) {
@@ -56,6 +57,15 @@ function Assert-Untracked([string]$Relative) {
     $Tracked = @(& git -C $Root ls-files -- $Relative)
     if ($LASTEXITCODE -ne 0) { throw 'Git tracked-file inspection failed.' }
     if ($Tracked.Count -gt 0) { throw ('Refusing tracked files: ' + $Relative) }
+}
+
+function Get-NewRecordRelative([string]$Relative) {
+    if (-not (Test-Path -LiteralPath (Get-SafePath $Relative))) { return $Relative }
+    $Stamped = $Relative.Substring(0, $Relative.Length - 5) + '-' + $RunStamp + '.json'
+    if (Test-Path -LiteralPath (Get-SafePath $Stamped)) {
+        throw 'Refusing to overwrite an existing cleanup record.'
+    }
+    return $Stamped
 }
 
 function Assert-NotRunning([string]$Full) {
@@ -142,7 +152,7 @@ $Targets.Add([pscustomobject]@{ Path='tmp/audit-pyi-work'; Zip=''; Prefix=''; Ki
 
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 [void](New-Item -ItemType Directory -Path (Get-SafePath $ArchiveRelative) -Force)
-$ResultRelative = $ArchiveRelative + '/cleanup-' + $Mode + '.json'
+$ResultRelative = Get-NewRecordRelative ($ArchiveRelative + '/cleanup-' + $Mode + '.json')
 $ResultPath = Get-SafePath $ResultRelative
 Assert-Untracked $ResultRelative
 $Failure = $null
@@ -222,7 +232,7 @@ try {
 
         # Persist evidence before any deletion. Recheck every local file to catch
         # concurrent modifications, then refuse if the file set changed.
-        $ManifestRelative = $ArchiveRelative + '/manifests/' + $Target.Path.Replace('/', '__') + '.json'
+        $ManifestRelative = Get-NewRecordRelative ($ArchiveRelative + '/manifests/' + $Target.Path.Replace('/', '__') + '.json')
         $ManifestPath = Get-SafePath $ManifestRelative
         Assert-Untracked $ManifestRelative
         [void](New-Item -ItemType Directory -Path ([IO.Path]::GetDirectoryName($ManifestPath)) -Force)
