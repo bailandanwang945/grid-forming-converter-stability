@@ -8,6 +8,10 @@ private/
 # Third-party repositories and toolboxes
 external/
 
+# Local third-party archives and downloaded documentation (sources stay indexed)
+references/_archive/
+references/software-docs/engineering-connection-20261007/
+
 # MATLAB / Simulink generated files
 *.asv
 *.autosave
@@ -40,6 +44,17 @@ Thumbs.db
 node_modules/
 dist/
 output/release/
+
+# Local document/visual review outputs; final research evidence remains in results/
+output/pdf-review/
+output/presentation-build/
+output/presentation-review/
+output/presentations/
+output/ui-review/
+
+# Historical local cross-machine package, not independently qualified evidence
+results/verification/cross-machine/20260827T070740Z-_CAUTIOUS/
+.ruff_cache/
 *.tsbuildinfo
 __pycache__/
 .pytest_cache/

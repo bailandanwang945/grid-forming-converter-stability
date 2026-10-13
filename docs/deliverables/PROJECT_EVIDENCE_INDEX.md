@@ -10,7 +10,11 @@
 
 ## 一、成果概览
 
-本项目已经形成四类可核查成果：论文基线复算与充分判据适用性评估、接口透明的分层构网型变流器模型、参数域与跨模型核查实验、可离线运行的 Windows 分析软件。当前软件候选可用于内部展示，但合格异机验收、项目自有代码许可证、指导教师审阅和学院正式材料尚未闭合。
+本项目已经形成四类可核查成果：论文基线复算与充分判据适用性评估、接口透明的分层构网型变流器模型、参数域与跨模型核查实验、便携式 Windows 分析软件候选。当前源码以 GitHub 默认分支 `main` 协同，旧 `v0.5.0-rc1` 包不含后续新增功能；与当前源码对应的新包、实际跨机使用、项目自有代码许可证、指导教师审阅和学院正式材料仍待完成。完全离线与无需开发环境的能力分别以相应环境下的测试为据。
+
+### 2026-10-12 当前交付口径
+
+下一步核查同一版本的“启动—导入—改参重算—比较—保存—导出—退出”，并由队友在另一台 Windows 电脑上实际使用。旧 M5 的强制断网、无开发环境资格和标记只用于理解历史记录，不作为源码协同前提。下表中的旧包编号、校验值和测试数量保留其日期与来源，不代表当前源码已经重新打包或完成全量验证。
 
 ## 二、核心成果及证据
 
@@ -26,15 +30,15 @@
 | C08 | 第三方模型交叉核查 | MathWorks冻结工况与团队模型八点比较为7点分类一致、1点不一致；Sienna Test 08完成分层方程门并保留五项整机比较阻塞 | [`results/mathworks-team-comparison/`](../../results/mathworks-team-comparison/)、[`results/mathworks-gfm-external-validation/`](../../results/mathworks-gfm-external-validation/)、[`docs/research/independent-gfm-model-candidates.md`](../research/independent-gfm-model-candidates.md) | 网页外部模型证据卡；相应实验入口 | 属于跨模型结构核查和有限工况比较，不是整机同构、EMT、硬件在环或实物确认 |
 | C09 | 前后端分析工作台 | 四个主要工作区支持参数输入、受控拓扑编辑、图表、案例保存—重载和后端统一计算 | [`apps/web/`](../../apps/web/)、[`backend/api/app.py`](../../backend/api/app.py)、[`docs/software/FRONTEND_BACKEND_MVP.md`](../software/FRONTEND_BACKEND_MVP.md) | 双击 `启动平台.bat` 或运行 `scripts/start_dev.ps1` | 界面展示后端可追溯结果，不以页面变化替代模型验证 |
 | C10 | 报告与数据导出 | 提供六类打印式 HTML 报告以及 JSON/CSV 导出，报告与 API 共用后端计算结果 | [`backend/core/reporting.py`](../../backend/core/reporting.py)、[`scripts/browser_smoke.mjs`](../../scripts/browser_smoke.mjs) | 浏览器各工作区“导出/打印报告”操作 | 报告是计算结果载体，不自动提升结论的科学证据等级 |
-| C11 | 自动测试与证据边界 | 当前分支 Python 270项全量通过；同一变更后的前端构建、启动器和真实浏览器通过；MATLAB 冻结候选128项通过 | [`docs/software/VERIFICATION.md`](../software/VERIFICATION.md)、[`results/test-reports/`](../../results/test-reports/)、[`backend/tests/`](../../backend/tests/)、[`tests/`](../../tests/) | `powershell.exe -File .\scripts\verify_all.ps1 -NoBootstrap` | Python、浏览器与 MATLAB 验证不同实现；分层运行记录不能冒充同一次统一入口执行 |
-| C12 | Windows 内部结项候选 | `v0.5.0-rc1` 从干净提交 `6ca0b75` 构建，ZIP SHA-256为 `40c3248…329e1a`，本机整包功能链通过 | [`docs/software/V050_RC1_TEAMMATE_ACCEPTANCE_HANDOFF.md`](../software/V050_RC1_TEAMMATE_ACCEPTANCE_HANDOFF.md)、[`docs/software/CROSS_MACHINE_ACCEPTANCE.md`](../software/CROSS_MACHINE_ACCEPTANCE.md)、[`docs/software/THIRD_PARTY_DISTRIBUTION_AUDIT.md`](../software/THIRD_PARTY_DISTRIBUTION_AUDIT.md) | 包内 `VERIFY_THIS_PC.cmd` | 本机 `FUNCTIONAL_OK` 不代替另一台无开发环境电脑的 `GFM_M5_QUALIFIED` |
+| C11 | 自动测试与证据边界 | 2026-08-27历史Python回归270项通过；同阶段前端构建、启动器和真实浏览器通过，MATLAB冻结候选128项通过。当前数量与结果以有日期的测试报告为准 | [`docs/software/VERIFICATION.md`](../software/VERIFICATION.md)、[`results/test-reports/`](../../results/test-reports/)、[`backend/tests/`](../../backend/tests/)、[`tests/`](../../tests/) | `powershell.exe -File .\scripts\verify_all.ps1 -NoBootstrap` | Python、浏览器与 MATLAB 验证不同实现；分层运行记录不能冒充同一次统一入口执行 |
+| C12 | Windows 历史内部候选 | `v0.5.0-rc1` 从干净提交 `6ca0b75` 构建，ZIP SHA-256为 `40c3248…329e1a`，当时本机整包功能链通过；不包含当前新增功能 | [`docs/software/V050_RC1_TEAMMATE_ACCEPTANCE_HANDOFF.md`](../software/V050_RC1_TEAMMATE_ACCEPTANCE_HANDOFF.md)、[`docs/software/CROSS_MACHINE_ACCEPTANCE.md`](../software/CROSS_MACHINE_ACCEPTANCE.md)、[`docs/software/THIRD_PARTY_DISTRIBUTION_AUDIT.md`](../software/THIRD_PARTY_DISTRIBUTION_AUDIT.md) | 历史包内 `VERIFY_THIS_PC.cmd`；当前收尾范围见项目计划 | 仅证明该历史包的本机记录，不证明当前 `main` 新包或实际跨机流程已通过 |
 | C13 | 研究与开发过程记录 | 保存研究假设、失败路径、适用边界、版本演进和阶段总结 | [`notes/PROJECT_LOG.md`](../../notes/PROJECT_LOG.md)、[`docs/PROJECT_PLAN.md`](../PROJECT_PLAN.md)、[`docs/deliverables/gfm-stability-research-summary.md`](gfm-stability-research-summary.md)、[`docs/software/PROJECT_COMPLETION_AUDIT.md`](../software/PROJECT_COMPLETION_AUDIT.md) | 按日期、实验编号和文件链接回溯 | 日志中的阶段事实须以对应提交和原始结果为准；历史计划不等于最终完成状态 |
 
 ## 三、答辩建议采用的三条主要结论
 
 1. 在作者固定模型与冻结参数域内，有限网格小增益—小相位充分判据能够确认部分闭环参考稳定样点，但存在保守的未覆盖区域；未覆盖本身不能判为失稳。
 2. 三状态低频模型适合解释同步主导模态，但在冻结42点网格的3个强网侧样点遗漏了16状态模型中的附加失稳模态，说明模型层级选择会改变稳定性分类。
-3. 项目把论文复算、模型层级对照、参数域实验、外部模型核查、报告导出和验证边界封装为可离线运行的软件，使评委能够修改参数并查看可追溯结果，而不是只观看预制曲线。
+3. 项目把论文复算、模型层级对照、参数域实验、外部模型核查、报告导出和验证边界组织为软件工作台，使评委能够修改已有模型参数并查看可追溯结果。当前版本的便携包与跨机使用仍需按实际记录确认，不将界面功能表述为新的稳定性定理。
 
 以上均为“在给定模型、参数域和数值证据下”的阶段结论，不使用“首次”“完全复现”“真实稳定域”或“工程部署”等超出证据的表述。
 
@@ -42,7 +46,7 @@
 
 | 编号 | 待完成事项 | 关闭证据 | 责任边界 |
 |---|---|---|---|
-| P01 | 合格异机断网验收 | 同时出现 `GFM_CROSS_MACHINE_FUNCTIONAL_OK`、`GFM_M5_QUALIFIED`，完成人工浏览器检查，并由项目侧导入得到 `GFM_CROSS_MACHINE_RELEASE_ACCEPTED` | 需要另一台符合资格的 Windows 电脑和人工操作 |
+| P01 | 当前版本运行包与实际跨机使用 | 包与源码提交号一致，本机核心流程通过；队友在另一台 Windows 电脑完成启动、导入、改参重算、导出与退出，保留环境和结果记录。若陈述完全离线或无需开发环境，再补相应证据 | 本机自动验证可持续推进；另一台电脑的实际操作需要队友参与，不阻断源码协同 |
 | P02 | 项目自有代码许可证 | 团队按 [`PROJECT_LICENSE_DECISION.md`](../software/PROJECT_LICENSE_DECISION.md) 确认方案与版权主体；若选择公开许可，重建发布包 | 属于权属和公开分发决定，不能由工具代替 |
 | P03 | 学院正式材料 | 取得本批次通知、模板、命名规则、截止时间与系统入口 | 以学院正式通知为准；当前在线检索没有取得可确认的2026批次文件 |
 | P04 | 指导教师与团队审阅 | 书面或可归档的范围确认、讲解演练记录和审核意见 | 需要指导教师和项目成员参与 |

@@ -8,6 +8,8 @@
 
 ## 当前结项收尾范围
 
+源码协同分支为 `main`。本地资料、开发依赖和历史运行包的归属及安全整理方法见[本地工作目录说明](docs/software/LOCAL_WORKSPACE.md)。本地目录大小不等于源码仓库或交付包大小。
+
 本会话的可见聊天正文已按负责人要求归档，供队友回查和接续开发，见[会话档案](notes/conversations/README.md)。个人信息已脱敏；当前状态以项目文档及测试记录为准，不以历史聊天中的旧判断为准。
 
 2026-10-06 起，开发集中于已有分析任务的可靠使用与交付，不把新增模型、全面替代 MATLAB 或寻找论文级创新设为结项前提。论文基线和未闭合问题保留，研究试验不自动进入正式软件。
@@ -41,7 +43,7 @@
 - Node.js 20 或更高版本；
 - 运行网页与 Python 分析不要求安装 MATLAB。
 
-首次启动可能需要联网安装依赖。最新 Windows `v0.5.0-rc1` `onedir` 候选包已从干净提交 `6ca0b757bda1972284a7282118a12e18bfe1d6a4` 构建，ZIP 位于 `output/release/GFM-Stability-Platform-0.5.0-rc1-windows-x64.zip`，大小为 `71,728,417` 字节，SHA-256 为 `40c3248ac8acfb208d1119ba9bc9b7ce2043a3691a30962a8b9799e22c329e1a`。包内清单约束1024个文件，第三方清单登记64个组件；本机功能验收已经通过，但断网且无开发环境的异机资格仍待队友确认。操作要求见 [`docs/software/V050_RC1_TEAMMATE_ACCEPTANCE_HANDOFF.md`](docs/software/V050_RC1_TEAMMATE_ACCEPTANCE_HANDOFF.md)。历史 `v0.4.0-rc2` 只保留为旧版本证据，不再作为当前演示包。
+源码首次启动可能需要联网安装依赖。历史 Windows `v0.5.0-rc1` `onedir` 候选包从干净提交 `6ca0b757bda1972284a7282118a12e18bfe1d6a4` 构建，ZIP 位于 `output/release/GFM-Stability-Platform-0.5.0-rc1-windows-x64.zip`，大小为 `71,728,417` 字节，SHA-256 为 `40c3248ac8acfb208d1119ba9bc9b7ce2043a3691a30962a8b9799e22c329e1a`。当时包内清单约束1024个文件，第三方清单登记64个组件；本机功能检查通过，但这些记录不证明当前源码新包或实际跨机流程通过。历史记录见 [`docs/software/V050_RC1_TEAMMATE_ACCEPTANCE_HANDOFF.md`](docs/software/V050_RC1_TEAMMATE_ACCEPTANCE_HANDOFF.md)；本轮跨机使用要求见当前项目计划。历史 `v0.4.0-rc2` 只保留为旧版本证据。
 
 当前网页主要参考 MIT 许可的 [AutoFigure-Edit](https://github.com/ResearAI/AutoFigure-Edit) 科研画布：细网格背景、米灰—薄荷渐变、圆角功能卡、紧凑任务工具条和清晰的主次操作。平均值 dq 工作区只在左栏保留参数与主分析入口，把42点层级扫描、19点模态消融和四条临界边界组织为独立研究任务卡；不再使用水墨、山景或长按钮瀑布。模型结构、中文术语、数值结果和科研边界仍由本项目独立维护，未复制 AutoFigure 的品牌标志或业务素材。设计调研与取舍见 [`docs/design/frontend-reference-study.md`](docs/design/frontend-reference-study.md)。
 
@@ -135,7 +137,7 @@
 | 参数扫描与数据导出 | 已实现 | 低频模型 441 点 D–X 扫描；平均值 dq—三状态 42 点层级对照；固定19点模态消融；四条单因素临界边界；MathWorks 固定外部证据只读汇总；三点团队非线性阶跃；热图、结果 JSON 与多类 CSV |
 | 六类报告 | 已实现 | Fig. 8、Fig. 8 采样敏感性、同域参数对照、低频模型、平均值 dq 模型与三频点端口辨识打印式 HTML 报告 |
 | 浏览器端到端验收 | 已实现 | 覆盖 Fig. 8 与采样敏感性、同域对照、图形网络建模、撤销/重做、版面保存、低频模型案例往返与 441 点扫描、平均值 dq 参数修改、42点层级对照、固定19点消融、四条临界边界、三频点端口辨识、MathWorks 对照、三点非线性阶跃及其导出、1078像素双栏响应式布局 |
-| Windows 无开发环境发布 | 在建 | `v0.5.0-rc1` 已从干净提交 `6ca0b75` 构建并通过本机整包功能验收；一键异机验收、证据导出、64项第三方组件清单与项目侧复核归档已具备，异机断网及人工浏览器检查仍待队友完成 |
+| Windows 内部结项候选 | 在建 | 当前源码的新候选正在构建，跨机尚未测试；`v0.5.0-rc1` 的本机检查和64项第三方组件清单保留为历史，不用旧包确认新增功能 |
 | 16状态平均值 `dq` 与非线性时域 | 已实现内部验证及跨模型对照 | 自建模型已完成工作点、功率平衡、旋转不变性、端口互联、非线性—线性响应、42点层级对照与三点刚性非线性阶跃；MathWorks 固定模型与团队模型在八点分类中7点一致、1点不一致，团队阶跃在该分歧点收敛，故定量过渡位置仍未复现；运行网页不要求 MATLAB/Julia，实物或可信 EMT 确认仍待研究 |
 
 ## 目录结构
@@ -152,7 +154,7 @@ grid-forming-converter-stability/
 ├─ references/        论文、TeX 源码及来源登记
 ├─ external/          固定版本的第三方/作者代码
 ├─ docs/              规划、算法规范、研究说明与软件文档
-│  └─ deliverables/   研究总结、答辩 PPT/PDF、问答与两分钟演示脚本
+│  └─ deliverables/   研究总结、历史 PPT/PDF、问答与完整任务演示脚本
 ├─ notes/             开发日志和证据台账
 ├─ packaging/         Windows 发布配置与发布说明
 ├─ scripts/           启动、验收、浏览器冒烟和发布脚本
