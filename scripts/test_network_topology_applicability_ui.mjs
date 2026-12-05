@@ -87,7 +87,7 @@ try {
       await page.locator('input[type="file"]').setInputFiles({ name: 'connection-test.json', mimeType: 'application/json',
         buffer: Buffer.from(JSON.stringify({ schema_version: 'gfm-reduced-order-case/1.1', topology: value,
           diagram_layout: { schema_version: 'gfm-network-diagram-layout/1.0', node_positions: {} } })) })
-      await page.getByText('案例已载入；电气拓扑与图形版面已分别恢复。', { exact: true }).waitFor()
+      await page.getByText(/案例已载入「/).waitFor()
     }
     const save = async () => {
       const downloaded = page.waitForEvent('download')

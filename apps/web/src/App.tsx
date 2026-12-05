@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useState } from 'react'
+import { lazy, Suspense, useMemo, useRef, useState } from 'react'
 import * as echarts from 'echarts/core'
 import { LineChart, ScatterChart } from 'echarts/charts'
 import {
@@ -28,6 +28,7 @@ import { AnalysisResult, Fig8ScenarioId, runAnalysis } from './api'
 import EChart from './EChart'
 import Fig8SensitivityPanel from './Fig8SensitivityPanel'
 import WorkspaceOverview, { AnalysisWorkspace } from './WorkspaceOverview'
+import type { CaseWorkspace, IncomingCase } from './caseImport'
 
 const ReducedOrderWorkbench = lazy(() => import('./ReducedOrderWorkbench'))
 const ParameterDomainComparison = lazy(() => import('./ParameterDomainComparison'))
@@ -82,10 +83,12 @@ function nearestFrequencyIndex(frequencies: number[], target: number) {
 
 function App() {
   const [workspaceMode, setWorkspaceMode] = useState<'overview' | AnalysisWorkspace>('overview')
+  const [incomingCase, setIncomingCase] = useState<IncomingCase | null>(null)
   const [scenarioId, setScenarioId] = useState<Fig8ScenarioId>('fig8_D_0p5')
   const [result, setResult] = useState<AnalysisResult | null>(null)
   const [running, setRunning] = useState(false)
   const [error, setError] = useState('')
+  const analysisRequest = useRef(0)
   const selectedScenario = scenarios.find(value => value.id === scenarioId) ?? scenarios[1]
   const stable = result?.summary.closed_loop_reference === 'stable'
   const workspaces = [
@@ -181,15 +184,37 @@ function App() {
   }, [result])
 
   async function analyze() {
+    const request = ++analysisRequest.current
     setRunning(true)
     setError('')
+    setResult(null)
     try {
-      setResult(await runAnalysis(scenarioId))
+      const analysis = await runAnalysis(scenarioId)
+      if (request === analysisRequest.current) setResult(analysis)
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : '分析失败')
+      if (request === analysisRequest.current) setError(reason instanceof Error ? reason.message : '分析失败')
     } finally {
-      setRunning(false)
+      if (request === analysisRequest.current) setRunning(false)
     }
+  }
+
+  function changeScenario(next: Fig8ScenarioId) {
+    analysisRequest.current += 1
+    setScenarioId(next)
+    setResult(null)
+    setError('')
+    setRunning(false)
+  }
+
+  function navigate(next: 'overview' | AnalysisWorkspace) {
+    if (next === workspaceMode) return
+    setIncomingCase(null)
+    setWorkspaceMode(next)
+  }
+
+  function openCase(workspace: CaseWorkspace, incoming: IncomingCase) {
+    setIncomingCase(incoming)
+    setWorkspaceMode(workspace)
   }
 
   function exportJson() {
@@ -217,7 +242,7 @@ function App() {
         <span className="nav-section-label">分析工作区</span>
         {workspaces.map(workspace => {
           const Icon = workspace.icon
-          return <button key={workspace.id} className={workspaceMode === workspace.id ? 'active' : ''} onClick={() => setWorkspaceMode(workspace.id)}>
+          return <button key={workspace.id} className={workspaceMode === workspace.id ? 'active' : ''} onClick={() => navigate(workspace.id)}>
             <Icon size={18}/><span><b>{workspace.label}</b><small>{workspace.description}</small></span>
           </button>
         })}
@@ -230,17 +255,17 @@ function App() {
         <p>{activeWorkspace.description}</p>
         <span className="research-tag">本地计算</span>
       </header>
-      {workspaceMode === 'overview' ? <WorkspaceOverview onNavigate={setWorkspaceMode}/> : workspaceMode === 'average-dq' || workspaceMode === 'model' || workspaceMode === 'comparison' ? <Suspense fallback={
+      {workspaceMode === 'overview' ? <WorkspaceOverview onNavigate={navigate} onOpenCase={openCase}/> : workspaceMode === 'average-dq' || workspaceMode === 'model' || workspaceMode === 'comparison' ? <Suspense fallback={
         <div className="workspace-loading" role="status" aria-live="polite">
           <Activity size={20}/><span>正在载入{activeWorkspace.label}工作区…</span>
         </div>
       }>
-        {workspaceMode === 'average-dq' ? <AverageDQWorkbench/> : workspaceMode === 'model' ? <ReducedOrderWorkbench/> : <ParameterDomainComparison/>}
+        {workspaceMode === 'average-dq' ? <AverageDQWorkbench incomingCase={incomingCase}/> : workspaceMode === 'model' ? <ReducedOrderWorkbench incomingCase={incomingCase}/> : <ParameterDomainComparison/>}
       </Suspense> : <main>
       <aside className="panel controls">
         <div className="panel-title"><SlidersHorizontal size={18}/><span>论文基线算例</span></div>
         <label>分析场景
-          <select value={scenarioId} onChange={event => setScenarioId(event.target.value as Fig8ScenarioId)}>
+          <select value={scenarioId} onChange={event => changeScenario(event.target.value as Fig8ScenarioId)}>
             {scenarios.map(value => <option key={value.id} value={value.id}>{value.label}</option>)}
           </select>
         </label>

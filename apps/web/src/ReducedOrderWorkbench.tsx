@@ -40,6 +40,7 @@ import {
 import EChart from './EChart'
 import NetworkGraphEditor, { DiagramLayout, emptyDiagramLayout, parseDiagramLayout, type PlacementKind, type PlacementRequest } from './NetworkGraphEditor'
 import { parseNetworkTopology } from './averageDQCase'
+import { checkCaseWorkspace, readCaseFile, type IncomingCase } from './caseImport'
 import { summarizeTopology } from './networkTopologyChecks'
 import { reconnectNetworkLine } from './networkEditorOperations'
 import { compileIdealConnections, parseIdealConnections, type IdealConnection } from './networkIdealConnections'
@@ -70,11 +71,15 @@ const sameSnapshot = (left: EditorSnapshot, right: EditorSnapshot) => JSON.strin
 
 type SimulationSettings = Pick<ReducedOrderAnalysisInput, 'simulation_time_s' | 'time_step_s' | 'initial_angle_perturbation_rad'>
 
-function parseSimulationSettings(value: unknown, current: SimulationSettings): SimulationSettings {
-  if (value === undefined) return clone(current)
+const simulationDefaults: SimulationSettings = {
+  simulation_time_s: 20, time_step_s: 0.02, initial_angle_perturbation_rad: 0.001,
+}
+
+function parseSimulationSettings(value: unknown): SimulationSettings {
+  if (value === undefined) return { ...simulationDefaults }
   if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('仿真设置必须是对象。')
   const settings = value as Record<string, unknown>
-  const defaults: SimulationSettings = { simulation_time_s: 20, time_step_s: 0.02, initial_angle_perturbation_rad: 0.001 }
+  const defaults = simulationDefaults
   for (const key of Object.keys(settings)) {
     if (!Object.prototype.hasOwnProperty.call(defaults, key)) throw new Error(`不支持的仿真设置：${key}。`)
   }
@@ -150,7 +155,7 @@ function logspace(startExponent: number, endExponent: number, count: number) {
   return linspace(startExponent, endExponent, count).map(value => 10 ** value)
 }
 
-export default function ReducedOrderWorkbench() {
+export default function ReducedOrderWorkbench({ incomingCase }: { incomingCase?: IncomingCase | null }) {
   const [presets, setPresets] = useState<ReducedOrderPreset[]>([])
   const [selectedPreset, setSelectedPreset] = useState<ReducedOrderPresetId>('reduced-smib-stable')
   const [topology, setTopology] = useState<NetworkTopology | null>(null)
@@ -209,15 +214,18 @@ export default function ReducedOrderWorkbench() {
   useEffect(() => {
     mounted.current = true
     const request = ++presetRequest.current
+    const revision = analysisRevision.current
     getReducedOrderPresets()
       .then(payload => {
         if (!mounted.current || request !== presetRequest.current) return
         setPresets(payload.presets)
         const initial = payload.presets.find(item => item.id === selectedPreset) ?? payload.presets[0]
-        if (initial) setTopology(clone(initial.topology))
+        if (initial && revision === analysisRevision.current) setTopology(clone(initial.topology))
       })
       .catch(reason => {
-        if (mounted.current && request === presetRequest.current) setError(reason instanceof Error ? reason.message : '无法读取预设')
+        if (mounted.current && request === presetRequest.current && revision === analysisRevision.current) {
+          setError(reason instanceof Error ? reason.message : '无法读取预设')
+        }
       })
     return () => {
       mounted.current = false
@@ -230,6 +238,13 @@ export default function ReducedOrderWorkbench() {
       reportRequest.current += 1
     }
   }, [])
+
+  useEffect(() => {
+    if (incomingCase) {
+      try { applyIncomingCase(incomingCase) }
+      catch (reason) { setError(reason instanceof Error ? reason.message : '案例导入失败。') }
+    }
+  }, [incomingCase])
 
   useEffect(() => {
     if (!topology) return
@@ -551,6 +566,16 @@ export default function ReducedOrderWorkbench() {
   async function analyze() {
     if (!topology || analysisBusy.current) return
     if (!checkLowFrequencyApplicability()) return
+    try {
+      parseSimulationSettings({
+        simulation_time_s: simulationTime,
+        time_step_s: timeStep,
+        initial_angle_perturbation_rad: initialAngleMrad / 1000,
+      })
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : '仿真设置无效。')
+      return
+    }
     const snapshot = clone(requestPayload())
     const connectionBinding = idealConnections.length && connectionCompilation?.ok ? clone({
       sourceTopologyId: topology.id, sourceTopologyName: topology.name,
@@ -628,73 +653,71 @@ export default function ReducedOrderWorkbench() {
     }
   }
 
+  function applyIncomingCase(incoming: IncomingCase) {
+    checkCaseWorkspace(incoming.value, 'model')
+    const parsed = incoming.value as Record<string, unknown>
+    let importedTopology: NetworkTopology
+    let importedLayout = emptyDiagramLayout()
+    let importedConnections: IdealConnection[] = []
+    const importedSettings = parseSimulationSettings(parsed.simulation_settings)
+    if (parsed.schema_version === 'gfm-reduced-order-case/1.0' || parsed.schema_version === 'gfm-reduced-order-case/1.1'
+      || parsed.schema_version === 'gfm-reduced-order-case/1.2') {
+      importedTopology = parseNetworkTopology(parsed.topology)
+      if (parsed.schema_version !== 'gfm-reduced-order-case/1.0' && parsed.diagram_layout !== undefined) {
+        importedLayout = parseDiagramLayout(parsed.diagram_layout)
+      }
+      if (parsed.schema_version !== 'gfm-reduced-order-case/1.2' && importedLayout.schema_version === 'gfm-network-diagram-layout/1.1') {
+        throw new Error('含母线长度的图形版面须使用案例版本 1.2，不能混入旧版本。')
+      }
+      for (const busId of Object.keys(importedLayout.bus_widths ?? {})) {
+        if (!importedTopology.buses.some(bus => bus.id === busId)) throw new Error(`母线长度引用了不存在的母线 ${busId}。`)
+      }
+      if (parsed.schema_version === 'gfm-reduced-order-case/1.2') {
+        importedConnections = parseIdealConnections(parsed.ideal_connections, importedTopology)
+      } else if (parsed.ideal_connections !== undefined) {
+        throw new Error('普通导线须使用案例版本 1.2，不能在旧版本中静默忽略。')
+      }
+    } else if (parsed.schema_version === '1.0') {
+      importedTopology = parseNetworkTopology(parsed)
+    } else {
+      throw new Error(`不支持的案例版本：${String(parsed.schema_version ?? '缺失')}`)
+    }
+    // All fields are accepted before committing any part of the imported case.
+    setPlacementRequest(null)
+    setEditorResetRevision(value => value + 1)
+    setTopology(importedTopology)
+    setIdealConnections(importedConnections)
+    updateDiagramLayout(importedLayout)
+    setSimulationTime(importedSettings.simulation_time_s)
+    setTimeStep(importedSettings.time_step_s)
+    setInitialAngleMrad(importedSettings.initial_angle_perturbation_rad * 1000)
+    undoStack.current = []
+    redoStack.current = []
+    setHistoryRevision(value => value + 1)
+    setCustomized(true)
+    invalidateModel()
+    setEditorMessage(`案例已载入「${incoming.name}」。${parsed.simulation_settings === undefined ? '已采用默认仿真设置。' : '已恢复所保存的仿真设置。'}`)
+  }
+
   async function importCase(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0]
+    const file = event.currentTarget.files?.[0]
+    event.currentTarget.value = ''
     if (!file) return
     const request = ++importRequest.current
     const revision = analysisRevision.current
     const layout = layoutRevision.current
     try {
-      const text = await file.text()
+      const incoming = await readCaseFile(file)
       if (!mounted.current || request !== importRequest.current) return
       if (revision !== analysisRevision.current || layout !== layoutRevision.current) {
-        setEditorMessage('案例读取期间输入已修改，未覆盖当前编辑；请重新导入。')
+        setEditorMessage('案例读取期间输入已修改，未覆盖当前编辑，请重新导入。')
         return
       }
-      const parsed = JSON.parse(text) as Record<string, unknown>
-      let importedTopology: NetworkTopology
-      let importedLayout = emptyDiagramLayout()
-      let importedConnections: IdealConnection[] = []
-      const currentSettings = {
-        simulation_time_s: simulationTime,
-        time_step_s: timeStep,
-        initial_angle_perturbation_rad: initialAngleMrad / 1000,
-      }
-      let importedSettings = currentSettings
-      if (parsed.schema_version === 'gfm-reduced-order-case/1.0' || parsed.schema_version === 'gfm-reduced-order-case/1.1'
-        || parsed.schema_version === 'gfm-reduced-order-case/1.2') {
-        importedTopology = parseNetworkTopology(parsed.topology)
-        if (parsed.schema_version !== 'gfm-reduced-order-case/1.0' && parsed.diagram_layout !== undefined) {
-          importedLayout = parseDiagramLayout(parsed.diagram_layout)
-        }
-        if (parsed.schema_version !== 'gfm-reduced-order-case/1.2' && importedLayout.schema_version === 'gfm-network-diagram-layout/1.1') {
-          throw new Error('含母线长度的图形版面须使用案例版本 1.2，不能混入旧版本。')
-        }
-        for (const busId of Object.keys(importedLayout.bus_widths ?? {})) {
-          if (!importedTopology.buses.some(bus => bus.id === busId)) throw new Error(`母线长度引用了不存在的母线 ${busId}。`)
-        }
-        if (parsed.schema_version === 'gfm-reduced-order-case/1.2') {
-          importedConnections = parseIdealConnections(parsed.ideal_connections, importedTopology)
-        } else if (parsed.ideal_connections !== undefined) {
-          throw new Error('普通导线须使用案例版本 1.2，不能在旧版本中静默忽略。')
-        }
-        importedSettings = parseSimulationSettings(parsed.simulation_settings, currentSettings)
-      } else if (parsed.schema_version === '1.0') {
-        importedTopology = parseNetworkTopology(parsed)
-      } else {
-        throw new Error(`不支持的案例版本：${String(parsed.schema_version ?? '缺失')}`)
-      }
-      // All fields are accepted before committing any part of the imported case.
-      setPlacementRequest(null)
-      setEditorResetRevision(value => value + 1)
-      setTopology(importedTopology)
-      setIdealConnections(importedConnections)
-      updateDiagramLayout(importedLayout)
-      setSimulationTime(importedSettings.simulation_time_s)
-      setTimeStep(importedSettings.time_step_s)
-      setInitialAngleMrad(importedSettings.initial_angle_perturbation_rad * 1000)
-      undoStack.current = []
-      redoStack.current = []
-      setHistoryRevision(value => value + 1)
-      setCustomized(true)
-      invalidateModel()
-      setEditorMessage('案例已载入；电气拓扑与图形版面已分别恢复。')
+      applyIncomingCase(incoming)
     } catch (reason) {
       if (mounted.current && request === importRequest.current && revision === analysisRevision.current && layout === layoutRevision.current) {
         setError(reason instanceof Error ? `案例文件无法读取：${reason.message}` : '案例文件无法读取')
       }
-    } finally {
-      event.target.value = ''
     }
   }
 
@@ -945,19 +968,25 @@ export default function ReducedOrderWorkbench() {
     return false
   }
 
-  if (!topology) return <main><div className="panel loading-state">正在加载独立模型预设……</div></main>
+  if (!topology) return <main><div className="panel empty-state">
+    <h2>{error ? '网络模型尚未载入' : '正在加载独立模型预设'}</h2>
+    {error && <p className="error" role="alert">{error}</p>}
+    <button type="button" onClick={() => importRef.current?.click()}><FileUp size={16}/>导入案例</button>
+    <input ref={importRef} className="hidden-input" type="file" accept="application/json,.json" onChange={importCase}/>
+  </div></main>
 
   return <main className="model-main" data-view={modelView} data-editor-expanded={editorExpanded ? 'true' : 'false'}>
     <aside className="panel controls model-controls">
       <div className="panel-title"><Network size={18}/><span>独立模型输入</span></div>
       <label>解析校核预设
-        <select value={selectedPreset} onChange={event => choosePreset(event.target.value as ReducedOrderPresetId)}>
+        <select value={customized ? '' : selectedPreset} onChange={event => choosePreset(event.target.value as ReducedOrderPresetId)}>
+          {customized && <option value="" disabled>当前为自定义网络</option>}
           {presets.map(preset => <option key={preset.id} value={preset.id}>{preset.name}</option>)}
         </select>
       </label>
       <div className="case-description">
         <span>{customized ? '当前输入' : '预设性质'}</span>
-        <strong>{customized ? '已修改的自定义网络' : '团队定义的解析校核算例'}</strong>
+        <strong>{customized ? topology.name : '团队定义的解析校核算例'}</strong>
         <p>本页不调用论文 Fig. 8 夹具；所有结论仅适用于下方声明的低频降阶模型。</p>
       </div>
       <div className="compact-fields three">
@@ -974,7 +1003,7 @@ export default function ReducedOrderWorkbench() {
       {result && <button className="secondary-button" onClick={() => downloadJson(`${result.run_id}.json`, result)}><Download size={16}/>导出分析结果</button>}
       {result && <button className="secondary-button" onClick={exportCsv}><Download size={16}/>导出极点与响应 CSV</button>}
       {result && completedInput && <button className="secondary-button" onClick={openPrintableReport} disabled={reportRunning}><FileUp size={16}/>生成分析报告</button>}
-      {error && <p className="error">{error}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
       <p className="scope-note">模型采用平坦电压工作点的 1/X 同步刚度，接地无限大母线并对无动态母线作 Kron 消元；暂不包含无功—电压耦合、内环、限幅与电磁暂态。</p>
     </aside>
 

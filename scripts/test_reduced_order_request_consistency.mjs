@@ -429,7 +429,7 @@ try {
   await simulationTime().fill('29')
   await analyzeSuccessfully()
   await page.evaluate(() => { window.__releaseImport(); window.__restoreFileText() })
-  await until(() => page.getByText('案例读取期间输入已修改，未覆盖当前编辑；请重新导入。', { exact: true }).count().then(count => count === 1), 'late import ignored')
+  await until(() => page.getByText(/案例读取期间输入已修改，未覆盖当前编辑/).count().then(count => count === 1), 'late import ignored')
   assert.equal(await simulationTime().inputValue(), '29')
   assert.equal(await report().count(), 1)
   pass('a delayed file read cannot overwrite newer edits or their completed analysis')

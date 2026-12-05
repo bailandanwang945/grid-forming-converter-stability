@@ -36,14 +36,9 @@ page.on('pageerror', error => pageErrors.push(error.message))
 const pending = []
 const reportInputs = []
 let requestCount = 0
-const topology = {
-  id: 'ui-test-only', base_values: { frequency_hz: 50 },
-  grid_forming_converters: [{ active_power_setpoint_pu: 0.5, reactive_power_setpoint_pu: 0.1,
-    voltage_setpoint_pu: 1, damping_coefficient_pu: 60 }],
-  lines: [{ resistance_pu: 0.02, reactance_pu: 0.3 }],
-}
-const parameters = { converter_side_reactance_pu: 0.15, filter_capacitor_susceptance_pu: 0.05,
-  grid_side_reactance_pu: 0.1, reactive_power_voltage_droop_pu: 0.05 }
+const { input: { topology, parameters } } = JSON.parse(readFileSync(
+  resolve(root, 'examples/sienna-test08/platform-cases/02-average-dq.json'), 'utf8',
+))
 
 function analysisResult(input) {
   return {
