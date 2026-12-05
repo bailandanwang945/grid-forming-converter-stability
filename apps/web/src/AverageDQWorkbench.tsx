@@ -31,6 +31,7 @@ import {
   runAverageDQScan,
 } from './api'
 import EChart from './EChart'
+import PortSectorialityPanel, { SectorFrequencyGrid } from './PortSectorialityPanel'
 import { CompleteAverageDQAnalysisInput, makeAverageDQCase, parseAverageDQCase } from './averageDQCase'
 import { describeCaseInputChanges, formatCaseInputValue } from './averageDQComparison'
 
@@ -692,13 +693,14 @@ export default function AverageDQWorkbench() {
           </div>
         </details>
         <details>
-          <summary><span>仿真设置</span><small>3 项</small></summary>
+          <summary><span>仿真设置</span><small>4 项</small></summary>
           <div className="parameter-grid">
             <label>仿真时长 <span>/ s</span><input aria-label="仿真时长" type="number" step="0.2" value={simulationTime} onChange={event => { setSimulationTime(Number(event.target.value)); invalidateAnalysis() }}/></label>
             <label>输出采样间隔 <span>/ s</span><input aria-label="输出采样间隔" type="number" min="0.0001" max="0.1" step="0.001" value={timeStep} onChange={event => { setTimeStep(Number(event.target.value)); invalidateAnalysis() }}/></label>
             <label>初始相角 <span>/ mrad</span><input aria-label="初始相角扰动" type="number" step="0.05" value={initialAngleRad * 1000} onChange={event => { setInitialAngleRad(Number(event.target.value) / 1000); invalidateAnalysis() }}/></label>
           </div>
           <p className="scope-note">导纳频率网格：{frequencyValues.length} 点，{frequencyValues[0]} 至 {frequencyValues[frequencyValues.length - 1]} Hz。导入与保存会保留完整网格。</p>
+          <SectorFrequencyGrid values={frequencyValues} onApply={values => { setFrequencyValues(values); invalidateAnalysis() }}/>
         </details>
       </div>
       <button className="primary-analysis-button" onClick={analyze} disabled={running}><Play size={17} fill="currentColor"/>{running ? '正在求工作点并积分…' : '运行平均值 dq 分析'}</button>
@@ -840,6 +842,29 @@ export default function AverageDQWorkbench() {
       </div>
 
       {result ? <>
+        {result.result.port_sectoriality
+          ? <PortSectorialityPanel data={result.result.port_sectoriality}/>
+          : <p className="scope-note">本次结果未包含扇形性检查，请重启本地平台后重新运行分析。</p>}
+        {result.result.decentralized_screening && <section className="panel" data-testid="average-dq-decentralized-screening">
+          <h2>论文启发的分散式判据筛查</h2>
+          <p className="scope-note">{result.result.decentralized_screening.interpretation}</p>
+          <div className="table-scroll"><table>
+            <thead><tr><th>表述方式</th><th>有限频点覆盖</th><th>小增益通过</th><th>小相位通过</th><th>未覆盖频点</th><th>待定频点</th><th>最大互联残差</th><th>最高变换条件数</th></tr></thead>
+            <tbody>{Object.entries(result.result.decentralized_screening.modes).map(([mode, evidence]) => {
+              const screening = evidence.screening
+              const diagnostics = result.result.decentralized_screening!.diagnostics
+              const names: Record<string, string> = { 'raw-dq': '原始 dq', 'virtual-admittance': '虚拟导纳补偿', 'power-polar': '功率极坐标', 'mixed-dynamic': '混合动态整形' }
+              const maxValue = (values: Array<number | null> | undefined) => {
+                const finite = values?.filter((value): value is number => value !== null && Number.isFinite(value)) ?? []
+                return finite.length ? Math.max(...finite) : null
+              }
+              const residual = maxValue(diagnostics.interconnection_relative_residual[mode])
+              const condition = maxValue(diagnostics.transformation_condition_number[mode])
+              return <tr key={mode}><th>{names[mode] ?? mode}</th><td>{evidence.sampled_algebra_status}{evidence.indeterminate_frequencies_hz?.length ? ` (${evidence.indeterminate_frequencies_hz.join(', ')} Hz 网络奇异)` : ''}</td><td>{screening?.counts.gain.pass ?? '—'} / {result.result.decentralized_screening!.frequencies_hz.length}</td><td>{screening?.counts.phase.pass ?? '—'} / {result.result.decentralized_screening!.frequencies_hz.length}</td><td>{screening?.counts.uncovered ?? '—'}</td><td>{screening?.counts.indeterminate_coverage ?? '—'}</td><td>{residual === null ? '—' : residual.toExponential(2)}</td><td>{condition === null ? '—' : condition.toExponential(2)}</td></tr>
+            })}</tbody>
+          </table></div>
+          <p className="scope-note">定理状态：未评估。仅为有限频点代数筛查；未覆盖不能单独说明闭环失稳。物理闭环极点仍由上方同一模型独立计算。</p>
+        </section>}
         <div className="metrics four">
           <article className={stable ? 'metric good' : 'metric bad'}>{stable ? <CircleCheck/> : <ShieldAlert/>}<div><small>16 状态闭环极点</small><strong>{result.result.stability === 'stable' ? '参考稳定' : result.result.stability === 'marginal' ? '临界' : '参考失稳'}</strong><p>主导实部 {result.result.dominant_mode.real_hz.toFixed(6)} Hz</p></div></article>
           <article className="metric neutral"><Gauge/><div><small>主导振荡频率</small><strong>{result.result.dominant_mode.oscillation_frequency_hz.toFixed(4)} Hz</strong><p>由直接闭合矩阵得到</p></div></article>

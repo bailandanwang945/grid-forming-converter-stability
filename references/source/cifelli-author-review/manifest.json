@@ -1,0 +1,170 @@
+[
+  {
+    "repository": "https://github.com/diegoCifelli/Decentralized-Small-Gain-and-Phase-Stability-Conditions-for-GFM-Converters",
+    "version": "v1.0.0",
+    "commit": "ef67c7a4ac84e4e1142e95b072d241db89eb64ba",
+    "archive": "v1.0.0.zip",
+    "archive_sha256": "53602a488c0faa27986ca9d72eb3ce94748cde7843bcd3802313307bb9aeb9bd",
+    "files": [
+      {
+        "path": "GridFormingVSI.m",
+        "size": 11808,
+        "sha256": "1ad5083d6ec86eb5c7cfb7d45fa58da680e72837684dadba9eb5780d25d5dc2c"
+      },
+      {
+        "path": "LICENSE",
+        "size": 1069,
+        "sha256": "0f8deba5d0be7dc0177ba107408b2d848fb3ca23ce4c625fe48b048b25bf2bf4"
+      },
+      {
+        "path": "README.md",
+        "size": 2116,
+        "sha256": "ec171b52e6848b4ccd176d3ab33f7f1b5128014ab3ccd4279dce524949f30e82"
+      },
+      {
+        "path": "UserData_IEEE14_Unstable.xlsm",
+        "size": 36446,
+        "sha256": "b2491b1d8c433c38e85d7f4bcac81acab8e68e99157ec5211c2f5901ef9f57f6"
+      },
+      {
+        "path": "UserData_inf_bus.xlsm",
+        "size": 34757,
+        "sha256": "4f6afc026fbd66d55769a531241872b5de00103292198aeaac84a5503d49645f"
+      },
+      {
+        "path": "UserData_inf_bus_Fig_8.xlsm",
+        "size": 44353,
+        "sha256": "5dd0facca95a134090ef5cdf5f5acb2eb20a681f9cca36accf182e54d751bfb2"
+      },
+      {
+        "path": "UserMain.m",
+        "size": 1155,
+        "sha256": "3ec71a2563d15d8191cfbda3401517badc044afb86c4a85b642aad50dc19d7d8"
+      },
+      {
+        "path": "check_sectoriality.m",
+        "size": 397,
+        "sha256": "2796b7bb85259ecce1c354e7c67c1236c0563e852cefe66db8f37f27b4ae18e6"
+      },
+      {
+        "path": "compute_phases.m",
+        "size": 684,
+        "sha256": "916a6d27891187365b12ba5c081361463fc2281d2c3fcf0bfbeb53abf4377661"
+      },
+      {
+        "path": "dec_conditions_inf_bus.m",
+        "size": 4443,
+        "sha256": "3ef778d85fee4980e90e347fc9477b6637578202dffb39b34023065b739c51ad"
+      },
+      {
+        "path": "dec_conditions_multibus.m",
+        "size": 5576,
+        "sha256": "2ec747b5f4b7eda6b46913d367d72902404bb077e4a89c6ee959e4cf44b73f1f"
+      },
+      {
+        "path": "kron_reduction_dq.m",
+        "size": 2051,
+        "sha256": "f975281e21e6ddbf0eaeecc884a0055ac4b4eeeaf30e91d163ee536282a7f915"
+      },
+      {
+        "path": "linspecer/license.txt",
+        "size": 1318,
+        "sha256": "0b38afb801dc550bc26989890276a359d7b0cc9b18a97e790e7aa4ec971961ee"
+      },
+      {
+        "path": "linspecer/linspecer.m",
+        "size": 8451,
+        "sha256": "640e26e7e4c9ef2a2f7958443986b00b0f2b1dce80d8b7e7da5cca77567a0f1d"
+      },
+      {
+        "path": "nrange_no_plot.m",
+        "size": 859,
+        "sha256": "0621a1080ad334f68e89690404ece7a90a4233d670a531f689e0a6f883770db9"
+      }
+    ]
+  },
+  {
+    "repository": "https://github.com/diegoCifelli/Decentralized-Small-Gain-and-Phase-Stability-Conditions-for-GFM-Converters",
+    "version": "main-2026-10-23",
+    "commit": "e191ff154284227c79fe656752b342e653ea6da0",
+    "archive": "main-2026-10-23.zip",
+    "archive_sha256": "3013705bc7672fd26a2844e17fbe59439a46f0afbabba706e6e147ae1222b6c5",
+    "files": [
+      {
+        "path": "GridFormingVSI.m",
+        "size": 12143,
+        "sha256": "b39421a634a3ac276542edb6675df09b706bc762ad4cac95a29f9fb0be5bec59"
+      },
+      {
+        "path": "LICENSE",
+        "size": 1069,
+        "sha256": "0f8deba5d0be7dc0177ba107408b2d848fb3ca23ce4c625fe48b048b25bf2bf4"
+      },
+      {
+        "path": "README.md",
+        "size": 2116,
+        "sha256": "ec171b52e6848b4ccd176d3ab33f7f1b5128014ab3ccd4279dce524949f30e82"
+      },
+      {
+        "path": "UserData_IEEE14_Unstable.xlsm",
+        "size": 36446,
+        "sha256": "b2491b1d8c433c38e85d7f4bcac81acab8e68e99157ec5211c2f5901ef9f57f6"
+      },
+      {
+        "path": "UserData_inf_bus.xlsm",
+        "size": 34757,
+        "sha256": "4f6afc026fbd66d55769a531241872b5de00103292198aeaac84a5503d49645f"
+      },
+      {
+        "path": "UserData_inf_bus_Fig_8.xlsm",
+        "size": 44353,
+        "sha256": "5dd0facca95a134090ef5cdf5f5acb2eb20a681f9cca36accf182e54d751bfb2"
+      },
+      {
+        "path": "UserMain.m",
+        "size": 1155,
+        "sha256": "3ec71a2563d15d8191cfbda3401517badc044afb86c4a85b642aad50dc19d7d8"
+      },
+      {
+        "path": "check_sectoriality.m",
+        "size": 397,
+        "sha256": "2796b7bb85259ecce1c354e7c67c1236c0563e852cefe66db8f37f27b4ae18e6"
+      },
+      {
+        "path": "compute_phases.m",
+        "size": 684,
+        "sha256": "916a6d27891187365b12ba5c081361463fc2281d2c3fcf0bfbeb53abf4377661"
+      },
+      {
+        "path": "dec_conditions_inf_bus.m",
+        "size": 4443,
+        "sha256": "3ef778d85fee4980e90e347fc9477b6637578202dffb39b34023065b739c51ad"
+      },
+      {
+        "path": "dec_conditions_multibus.m",
+        "size": 5576,
+        "sha256": "2ec747b5f4b7eda6b46913d367d72902404bb077e4a89c6ee959e4cf44b73f1f"
+      },
+      {
+        "path": "kron_reduction_dq.m",
+        "size": 2051,
+        "sha256": "f975281e21e6ddbf0eaeecc884a0055ac4b4eeeaf30e91d163ee536282a7f915"
+      },
+      {
+        "path": "linspecer/license.txt",
+        "size": 1318,
+        "sha256": "0b38afb801dc550bc26989890276a359d7b0cc9b18a97e790e7aa4ec971961ee"
+      },
+      {
+        "path": "linspecer/linspecer.m",
+        "size": 8451,
+        "sha256": "640e26e7e4c9ef2a2f7958443986b00b0f2b1dce80d8b7e7da5cca77567a0f1d"
+      },
+      {
+        "path": "nrange_no_plot.m",
+        "size": 859,
+        "sha256": "0621a1080ad334f68e89690404ece7a90a4233d670a531f689e0a6f883770db9"
+      }
+    ]
+  }
+]
