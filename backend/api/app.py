@@ -790,7 +790,7 @@ def _average_dq_payload(request: AverageDQAnalysisRequest) -> dict:
                 topology.base_values.frequency_hz,
             ),
             "decentralized_screening": evaluate_average_dq_loop_shaping(
-                model, request.frequency_values_hz
+                model, request.frequency_values_hz, port_admittance=admittance
             ),
             "time_response": {
                 "response_kind": "nonlinear-vs-local-linear-initial-condition",

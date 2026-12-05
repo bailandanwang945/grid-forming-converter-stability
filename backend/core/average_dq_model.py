@@ -1072,24 +1072,31 @@ def linearize_average_dq_model(
     )
 
 
+def external_line_impedance(
+    line: ACLine,
+    frequency_hz: float,
+    base_frequency_hz: float,
+) -> NDArray[np.complex128]:
+    """Return the analytic global-dq impedance of the external series RL line."""
+
+    if not np.isfinite(frequency_hz) or frequency_hz < 0.0:
+        raise AverageDQModelError("线路导纳频率必须为有限非负数。")
+    if not np.isfinite(base_frequency_hz) or base_frequency_hz <= 0.0:
+        raise AverageDQModelError("基频必须为有限正数。")
+    # Using the frequency ratio preserves the exact lossless singularity at fbase.
+    diagonal = line.resistance_pu + 1j * (frequency_hz / base_frequency_hz) * line.reactance_pu
+    return diagonal * np.eye(2, dtype=np.complex128) + line.reactance_pu * J
+
+
 def external_line_admittance(
     line: ACLine,
     frequency_hz: float,
     base_frequency_hz: float,
 ) -> NDArray[np.complex128]:
     """Return the analytic global-dq admittance of the external series RL line."""
-
-    if not np.isfinite(frequency_hz) or frequency_hz < 0.0:
-        raise AverageDQModelError("线路导纳频率必须为有限非负数。")
-    if not np.isfinite(base_frequency_hz) or base_frequency_hz <= 0.0:
-        raise AverageDQModelError("基频必须为有限正数。")
-    complex_frequency = 1j * 2.0 * pi * frequency_hz
-    impedance = (
-        line.resistance_pu
-        + line.reactance_pu / (2.0 * pi * base_frequency_hz) * complex_frequency
-    ) * np.eye(2, dtype=np.complex128) + line.reactance_pu * J
+    impedance = external_line_impedance(line, frequency_hz, base_frequency_hz)
     try:
-        return np.linalg.inv(impedance).astype(np.complex128)
+        return np.linalg.solve(impedance, np.eye(2, dtype=np.complex128))
     except np.linalg.LinAlgError as error:
         raise AverageDQModelError("外部线路导纳矩阵奇异。") from error
 

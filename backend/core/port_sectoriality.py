@@ -9,6 +9,7 @@ from collections import Counter
 import numpy as np
 
 from backend.core.fig8_kernel import classify_numerical_range
+from backend.core.average_dq_model import external_line_impedance
 from backend.domain.network_models import ACLine
 
 
@@ -70,12 +71,10 @@ def evaluate_port_sectoriality(frequencies_hz, admittance, line: ACLine, base_fr
             or not np.isfinite(base_frequency_hz) or base_frequency_hz <= 0):
         raise ValueError('扇形性频率网格或端口矩阵维度无效。')
     points = []
-    rotation = np.array([[0., -1.], [1., 0.]])
     for frequency, matrix in zip(frequencies, matrices, strict=True):
         # Construct Z directly: inversion of Ynet would fail for an ideal
         # lossless line at base frequency. Z itself remains a valid matrix.
-        impedance = ((line.resistance_pu + 1j * line.reactance_pu * frequency / base_frequency_hz)
-                     * np.eye(2) + line.reactance_pu * rotation)
+        impedance = external_line_impedance(line, float(frequency), base_frequency_hz)
         points.append({
             'frequency_hz': float(frequency),
             'converter': check_port_matrix(matrix),

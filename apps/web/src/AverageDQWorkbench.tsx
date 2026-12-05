@@ -860,10 +860,42 @@ export default function AverageDQWorkbench() {
               }
               const residual = maxValue(diagnostics.interconnection_relative_residual[mode])
               const condition = maxValue(diagnostics.transformation_condition_number[mode])
-              return <tr key={mode}><th>{names[mode] ?? mode}</th><td>{evidence.sampled_algebra_status}{evidence.indeterminate_frequencies_hz?.length ? ` (${evidence.indeterminate_frequencies_hz.join(', ')} Hz 网络奇异)` : ''}</td><td>{screening?.counts.gain.pass ?? '—'} / {result.result.decentralized_screening!.frequencies_hz.length}</td><td>{screening?.counts.phase.pass ?? '—'} / {result.result.decentralized_screening!.frequencies_hz.length}</td><td>{screening?.counts.uncovered ?? '—'}</td><td>{screening?.counts.indeterminate_coverage ?? '—'}</td><td>{residual === null ? '—' : residual.toExponential(2)}</td><td>{condition === null ? '—' : condition.toExponential(2)}</td></tr>
+              const statusLabels: Record<string, string> = {
+                'gain-covered-on-grid': '所列频点均由小增益覆盖',
+                'covered-on-grid-under-phase-branch-assumption': '在相位分支假设下覆盖所列频点',
+                'not-covered-on-grid-under-phase-branch-assumption': '存在未覆盖频点',
+                'indeterminate': '数值待定',
+                'indeterminate-singular-network-sample': '数值待定',
+              }
+              const reasonLabels: Record<string, string> = {
+                'singular-line-impedance': '线路阻抗奇异',
+                'ill-conditioned-line-impedance': '线路阻抗病态',
+                'invalid-line-admittance': '线路导纳无效',
+                'ill-conditioned-transformation': '变换矩阵病态或奇异',
+                'nonfinite-transformation': '变换结果超出数值范围',
+                'interconnection-residual': '互联残差超限',
+              }
+              const unavailable = evidence.unavailable_samples ??
+                result.result.decentralized_screening!.singular_network_frequencies_hz
+                  .map(frequency_hz => ({ frequency_hz, reason: 'singular-line-impedance' }))
+              const status = evidence.sampled_algebra_status
+              const total = result.result.decentralized_screening!.frequencies_hz.length
+              return <tr key={mode}>
+                <th>{names[mode] ?? mode}</th>
+                <td>{statusLabels[status] ?? status}
+                  {unavailable.map(point => <div key={point.frequency_hz}>
+                    {point.frequency_hz} Hz {reasonLabels[point.reason] ?? '频点不可用'}
+                  </div>)}
+                </td>
+                <td>{screening?.counts.gain.pass ?? '—'} / {total}</td>
+                <td>{screening?.counts.phase.pass ?? '—'} / {total}</td>
+                <td>{screening?.counts.uncovered ?? '—'}</td>
+                <td>{screening?.counts.indeterminate_coverage ?? '—'}</td>
+                <td>{residual === null ? '—' : residual.toExponential(2)}</td>
+                <td>{condition === null ? '—' : condition.toExponential(2)}</td>
+              </tr>
             })}</tbody>
           </table></div>
-          <p className="scope-note">定理状态：未评估。仅为有限频点代数筛查；未覆盖不能单独说明闭环失稳。物理闭环极点仍由上方同一模型独立计算。</p>
         </section>}
         <div className="metrics four">
           <article className={stable ? 'metric good' : 'metric bad'}>{stable ? <CircleCheck/> : <ShieldAlert/>}<div><small>16 状态闭环极点</small><strong>{result.result.stability === 'stable' ? '参考稳定' : result.result.stability === 'marginal' ? '临界' : '参考失稳'}</strong><p>主导实部 {result.result.dominant_mode.real_hz.toFixed(6)} Hz</p></div></article>

@@ -93,14 +93,23 @@ def _phase_intervals_and_inverse(
     converters: NDArray[np.complex128],
     network: NDArray[np.complex128],
     condition_limit: float,
+    available: NDArray[np.bool_],
 ) -> tuple[list[list[PhaseInterval]], list[float]]:
     response_intervals = [
-        [strict_sectorial_phase(matrix) for matrix in response]
+        [
+            strict_sectorial_phase(matrix) if usable else
+            PhaseInterval("numerical-pending", "sample-unavailable")
+            for matrix, usable in zip(response, available, strict=True)
+        ]
         for response in converters
     ]
     network_intervals: list[PhaseInterval] = []
     network_condition_numbers: list[float] = []
-    for matrix in network:
+    for matrix, usable in zip(network, available, strict=True):
+        if not usable:
+            network_condition_numbers.append(float("nan"))
+            network_intervals.append(PhaseInterval("numerical-pending", "sample-unavailable"))
+            continue
         condition_number = float(np.linalg.cond(matrix, 2))
         network_condition_numbers.append(condition_number)
         if not np.isfinite(condition_number) or condition_number > condition_limit:
@@ -122,6 +131,7 @@ def _phase_intervals_and_inverse(
 
 def _unwrap_available_intervals(
     intervals: list[list[PhaseInterval]],
+    seed_stop: int,
 ) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.object_], list[int | None]]:
     response_count = len(intervals)
     frequency_count = len(intervals[0])
@@ -134,7 +144,7 @@ def _unwrap_available_intervals(
         seed_index = next(
             (
                 index
-                for index, interval in enumerate(response_intervals)
+                for index, interval in enumerate(response_intervals[:seed_stop])
                 if interval.status == "resolved"
             ),
             None,
@@ -191,12 +201,15 @@ def evaluate_sampled_decentralized_condition(
     shaped_network_admittance: ArrayLike,
     converter_ids: Sequence[str] | None = None,
     condition_limit: float = 1e12,
+    *,
+    available_samples: ArrayLike | None = None,
 ) -> dict[str, Any]:
     """Screen shaped device and network responses on a finite frequency grid.
 
     The converter input has one 2-by-2 global-dq port block per device.  The
     network input is the corresponding 2n-by-2n grounded nodal response.  Both
-    inputs must already include the paper's admissible loop transformations.
+    inputs represent the chosen loop coordinates. An optional boolean mask
+    excludes unavailable points from both tests and stops phase continuation.
     """
 
     frequencies, converters, network, identifiers = _validate_inputs(
@@ -206,17 +219,24 @@ def evaluate_sampled_decentralized_condition(
         converter_ids,
         condition_limit,
     )
+    available = np.ones(frequencies.size, dtype=bool)
+    if available_samples is not None:
+        available = np.asarray(available_samples)
+        if available.shape != frequencies.shape or available.dtype != np.dtype(bool):
+            raise ValueError("available_samples must be a boolean mask matching frequencies_hz.")
+    gaps = np.flatnonzero(~available)
+    seed_stop = int(gaps[0]) if gaps.size else frequencies.size
     intervals, network_condition_numbers = _phase_intervals_and_inverse(
-        converters, network, condition_limit
+        converters, network, condition_limit, available
     )
-    lower, upper, branch_status, seed_indices = _unwrap_available_intervals(intervals)
+    lower, upper, branch_status, seed_indices = _unwrap_available_intervals(intervals, seed_stop)
 
     gain_status: list[str] = []
     phase_status: list[str] = []
     coverage: list[str] = []
     active_constraint: list[str] = []
-    gain_margin: list[float] = []
-    gain_tolerance_scale: list[float] = []
+    gain_margin: list[float | None] = []
+    gain_tolerance_scale: list[float | None] = []
     upper_phase_margin: list[float | None] = []
     lower_phase_margin: list[float | None] = []
     converter_phase_spread_margin: list[float | None] = []
@@ -226,6 +246,19 @@ def evaluate_sampled_decentralized_condition(
     converter_count = converters.shape[0]
     network_interval_index = converter_count
     for frequency_index in range(frequencies.size):
+        if not available[frequency_index]:
+            gain_status.append("indeterminate")
+            phase_status.append("indeterminate")
+            coverage.append("indeterminate")
+            active_constraint.append("sample-unavailable")
+            gain_margin.append(None)
+            gain_tolerance_scale.append(None)
+            upper_phase_margin.append(None)
+            lower_phase_margin.append(None)
+            converter_phase_spread_margin.append(None)
+            per_converter_upper_margin.append([None] * converter_count)
+            per_converter_lower_margin.append([None] * converter_count)
+            continue
         converter_gain = max(
             float(np.linalg.svd(converters[index, frequency_index], compute_uv=False)[0])
             for index in range(converter_count)
@@ -359,7 +392,12 @@ def evaluate_sampled_decentralized_condition(
             "converter_phase_spread_margin": converter_phase_spread_margin,
             "per_converter_upper_phase_margin": per_converter_upper_margin,
             "per_converter_lower_phase_margin": per_converter_lower_margin,
-            "network_condition_number": network_condition_numbers,
+            "network_condition_number": [_finite_or_none(value) for value in network_condition_numbers],
+            "phase_branch_status": {
+                "converters": {identifier: branch_status[index].tolist()
+                               for index, identifier in enumerate(identifiers)},
+                "network_inverse": branch_status[converter_count].tolist(),
+            },
             "gain_status": gain_status,
             "phase_status": phase_status,
             "coverage": coverage,

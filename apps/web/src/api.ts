@@ -687,11 +687,12 @@ export type AverageDQResult = {
         } | null
         sampled_algebra_status: string
         indeterminate_frequencies_hz: number[]
+        unavailable_samples?: Array<{ frequency_hz: number; reason: string }>
         theorem_status: string
       }>
       diagnostics: {
         interconnection_relative_residual: Record<string, Array<number | null>>
-        transformation_condition_number: Record<string, number[]>
+        transformation_condition_number: Record<string, Array<number | null>>
         mixed_cutoff_hz: number
         mixed_virtual_resistance_pu: number
         mixed_virtual_reactance_pu: number

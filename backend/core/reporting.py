@@ -652,22 +652,49 @@ def _decentralized_screening_report(analysis: dict) -> str:
         return ''
     names = {'raw-dq': '原始 dq', 'virtual-admittance': '虚拟导纳补偿',
              'power-polar': '功率极坐标', 'mixed-dynamic': '混合动态整形'}
+    statuses = {
+        'gain-covered-on-grid': '所列频点均由小增益覆盖',
+        'covered-on-grid-under-phase-branch-assumption': '在相位分支假设下覆盖所列频点',
+        'not-covered-on-grid-under-phase-branch-assumption': '存在未覆盖频点',
+        'indeterminate': '数值待定',
+        'indeterminate-singular-network-sample': '数值待定',
+    }
+    reasons = {
+        'singular-line-impedance': '线路阻抗奇异',
+        'ill-conditioned-line-impedance': '线路阻抗病态',
+        'invalid-line-admittance': '线路导纳无效',
+        'ill-conditioned-transformation': '变换矩阵病态或奇异',
+        'nonfinite-transformation': '变换结果超出数值范围',
+        'interconnection-residual': '互联残差超限',
+    }
+    def maximum(values):
+        value = max((x for x in values if x is not None and isfinite(x)), default=None)
+        return '—' if value is None else f'{value:.3e}'
+
     rows = []
     for mode, item in evidence['modes'].items():
         screen = item['screening']
         counts = screen['counts'] if screen is not None else {}
         residuals = evidence['diagnostics']['interconnection_relative_residual'][mode]
         conditions = evidence['diagnostics']['transformation_condition_number'][mode]
-        residual = max((value for value in residuals if value is not None and isfinite(value)), default=float('nan'))
-        condition = max((value for value in conditions if isfinite(value)), default=float('nan'))
+        status = item['sampled_algebra_status']
+        unavailable = item.get('unavailable_samples')
+        if unavailable is None:
+            unavailable = [{'frequency_hz': frequency, 'reason': 'singular-line-impedance'}
+                           for frequency in evidence.get('singular_network_frequencies_hz', [])]
+        details = '、'.join(
+            f"{point['frequency_hz']:.17g} Hz {reasons.get(point['reason'], '频点不可用')}"
+            for point in unavailable
+        )
         rows.append(
             f"<tr><th>{escape(names.get(mode, mode))}</th>"
-            f"<td>{escape(item['sampled_algebra_status'])}</td>"
+            f"<td>{escape(statuses.get(status, status))}"
+            f"{'<br>' + escape(details) if details else ''}</td>"
             f"<td>{counts.get('gain', {}).get('pass', '—')}</td>"
             f"<td>{counts.get('phase', {}).get('pass', '—')}</td>"
             f"<td>{counts.get('uncovered', '—')}</td>"
             f"<td>{counts.get('indeterminate_coverage', '—')}</td>"
-            f"<td>{residual:.3e}</td><td>{condition:.3e}</td></tr>"
+            f"<td>{maximum(residuals)}</td><td>{maximum(conditions)}</td></tr>"
         )
     return (
         '<h2>分散式小增益—小相位有限频点筛查</h2>'
