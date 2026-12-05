@@ -8,6 +8,12 @@
 
 ## 当前结项收尾范围
 
+2026-12-05 的单机分析更新加入四种回路表述对照和逐频点奇异性诊断。Sienna 拓扑适配案例可在“设备与控制”直接导入。申报目标对照和整形权重的可复算试验记录了当前证据与多机验证缺口。
+
+- [导入 Sienna 算例](examples/sienna-test08/README.md)
+- [分散式筛查公式与使用范围](docs/software/AVERAGE_DQ_DECENTRALIZED_SCREENING.md)
+- [申报目标对照与敏感性试验](docs/research/proposal-alignment-and-loop-shaping-2026-12-05.md)
+
 源码协同分支为 `main`。本地资料、开发依赖和历史运行包的归属及安全整理方法见[本地工作目录说明](docs/software/LOCAL_WORKSPACE.md)。本地目录大小不等于源码仓库或交付包大小。
 
 本会话的可见聊天正文已按负责人要求归档，供队友回查和接续开发，见[会话档案](notes/conversations/README.md)。个人信息已脱敏；当前状态以项目文档及测试记录为准，不以历史聊天中的旧判断为准。
@@ -27,6 +33,8 @@
 ZIP 是本地交付产物，不随源码仓库推送；队友可直接拉取 `main` 运行源码，或单独接收该 ZIP，解压后双击 `GFM-Stability-Platform.exe`。旧 `20261006` 开发包和 `v0.5.0-rc1` 保留为历史；项目权属与自有代码许可证仍待团队确认，本轮未创建正式公开发行版。
 
 ## 一键启动
+
+第一次使用时，可从“任务总览”直接打开 Sienna 低频网络或平均值 dq 算例。已有平台 JSON 文件可以用“导入模型或案例”打开，页面会自动选择对应的工作区。运行后可保存案例、导出结果或生成报告。详见[案例导入与保存](docs/software/CASE_WORKFLOW.md)。
 
 ### Windows 开发态
 

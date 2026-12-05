@@ -1,3 +1,5 @@
+import type { PortSectorialityResult } from './portSectoriality'
+
 export type Fig8ScenarioId = 'fig8_D_0p05' | 'fig8_D_0p5'
 
 export type ScreeningCounts = {
@@ -672,6 +674,32 @@ export type AverageDQResult = {
       decay_rate_relative_error: number | null
       matching_method: string
       interpretation: string
+    }
+    port_sectoriality?: PortSectorialityResult
+    decentralized_screening?: {
+      frequencies_hz: number[]
+      modes: Record<string, {
+        screening: {
+          counts: { gain: Record<string, number>; phase: Record<string, number>; uncovered: number; indeterminate_coverage: number }
+          sampled_band_status: string
+          theorem_status: string
+          frequency_scan: { gain_status: string[]; phase_status: string[]; coverage: string[] }
+        } | null
+        sampled_algebra_status: string
+        indeterminate_frequencies_hz: number[]
+        unavailable_samples?: Array<{ frequency_hz: number; reason: string }>
+        theorem_status: string
+      }>
+      diagnostics: {
+        interconnection_relative_residual: Record<string, Array<number | null>>
+        transformation_condition_number: Record<string, Array<number | null>>
+        mixed_cutoff_hz: number
+        mixed_virtual_resistance_pu: number
+        mixed_virtual_reactance_pu: number
+      }
+      physical_closed_loop_poles_per_s: Array<{ real: number; imag: number }>
+      interpretation: string
+      singular_network_frequencies_hz: number[]
     }
     port_admittance: {
       current_direction: string

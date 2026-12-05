@@ -12,6 +12,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from backend.core.fig8_kernel import available_fig8_cases, evaluate_fig8_case
 from backend.core.fig8_sensitivity import evaluate_fig8_sensitivity
+from backend.core.port_sectoriality import evaluate_port_sectoriality
+from backend.core.average_dq_loop_shaping import evaluate_average_dq_loop_shaping
 from backend.core.fig8_domain_comparison import load_fig8_domain_comparison
 from backend.core.mathworks_external_evidence import (
     MathWorksExternalEvidenceError,
@@ -783,6 +785,13 @@ def _average_dq_payload(request: AverageDQAnalysisRequest) -> dict:
                     _complex_matrix_payload(matrix) for matrix in admittance
                 ],
             },
+            "port_sectoriality": evaluate_port_sectoriality(
+                request.frequency_values_hz, admittance, model.line,
+                topology.base_values.frequency_hz,
+            ),
+            "decentralized_screening": evaluate_average_dq_loop_shaping(
+                model, request.frequency_values_hz, port_admittance=admittance
+            ),
             "time_response": {
                 "response_kind": "nonlinear-vs-local-linear-initial-condition",
                 "time_s": response.time_s.tolist(),

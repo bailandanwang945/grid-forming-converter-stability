@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import unittest
 
 import numpy as np
@@ -16,6 +17,30 @@ from backend.core.sampled_decentralized_screening import (
 
 
 class SampledDecentralizedScreeningTest(unittest.TestCase):
+    def test_unavailable_point_blocks_phase_continuation_but_keeps_gain(self) -> None:
+        identity = np.eye(2)
+        converters = np.array([[0.5 * identity, 2 * identity, 0.5 * identity]])
+        network = np.array([identity, np.zeros((2, 2)), identity])
+        result = evaluate_sampled_decentralized_condition(
+            [1.0, 2.0, 3.0], converters, network,
+            available_samples=[True, False, True],
+        )
+        scan = result["frequency_scan"]
+        self.assertEqual(scan["gain_margin"], [0.5, None, 0.5])
+        self.assertEqual(scan["phase_status"], ["pass", "indeterminate", "indeterminate"])
+        self.assertEqual(scan["coverage"], ["both-pass", "indeterminate", "gain-pass"])
+        self.assertEqual(result["sampled_band_status"], "indeterminate")
+        self.assertEqual(scan["phase_branch_status"]["network_inverse"][-1],
+                         "phase-branch-indeterminate")
+        json.dumps(result, allow_nan=False)
+
+        first_missing = evaluate_sampled_decentralized_condition(
+            [1.0, 2.0, 3.0], converters, network,
+            available_samples=[False, False, True],
+        )
+        self.assertIsNone(first_missing["phase_seed"]["network_inverse"])
+        self.assertEqual(first_missing["frequency_scan"]["coverage"][-1], "gain-pass")
+
     def test_single_converter_results_match_both_fig8_regressions(self) -> None:
         manifest, cases = _load_fixture(DEFAULT_FIXTURE_ROOT)
         for case_id in ("fig8_D_0p05", "fig8_D_0p5"):

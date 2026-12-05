@@ -619,6 +619,93 @@ code {{ font-family:Consolas,monospace; font-size:10px; }} .footer {{ margin-top
 </body></html>"""
 
 
+def _port_sectoriality_report(analysis: dict) -> str:
+    evidence = analysis.get('port_sectoriality')
+    if evidence is None:
+        return '<h2>端口扇形性</h2><p>该历史结果未包含扇形性检查，请重新运行。</p>'
+    labels = {'strict-sectorial': '严格扇形', 'non-sectorial': '非扇形',
+              'boundary': '边界', 'degenerate': '退化', 'indeterminate': '数值待定'}
+    rows = []
+    for point in evidence['points']:
+        converter, network = point['converter'], point['network_impedance']
+        rows.append(
+            f"<tr><td>{point['frequency_hz']:.8g}</td>"
+            f"<td>{labels[converter['classification']]}</td>"
+            f"<td>[{converter['normalized_lower_bound']:.5e}, {converter['normalized_upper_bound']:.5e}]</td>"
+            f"<td>{converter['normalized_tolerance']:.2e}</td>"
+            f"<td>{labels[network['classification']]}</td>"
+            f"<td>[{network['normalized_lower_bound']:.5e}, {network['normalized_upper_bound']:.5e}]</td>"
+            f"<td>{network['normalized_tolerance']:.2e}</td></tr>"
+        )
+    return ('<h2>端口导纳扇形性检验</h2><p>' + escape(evidence['scope']) + '</p><p>'
+            + escape(evidence['normalization'])
+            + ' 电流方向：Yc为流入变流器，Znet为流入网络；坐标为全局同步dq。</p>'
+            + '<p>下表包络是归一化分离裕度的下界和上界；正下界确认严格扇形，负上界确认非扇形，证据不足则保留待定。</p>'
+            + '<table><thead><tr><th>频率/Hz</th><th>Yc分类</th><th>Yc裕度包络</th><th>Yc容差</th>'
+            + '<th>Znet分类</th><th>Znet裕度包络</th><th>Znet容差</th></tr></thead><tbody>'
+            + ''.join(rows) + '</tbody></table>')
+
+
+def _decentralized_screening_report(analysis: dict) -> str:
+    evidence = analysis.get('decentralized_screening')
+    if evidence is None:
+        return ''
+    names = {'raw-dq': '原始 dq', 'virtual-admittance': '虚拟导纳补偿',
+             'power-polar': '功率极坐标', 'mixed-dynamic': '混合动态整形'}
+    statuses = {
+        'gain-covered-on-grid': '所列频点均由小增益覆盖',
+        'covered-on-grid-under-phase-branch-assumption': '在相位分支假设下覆盖所列频点',
+        'not-covered-on-grid-under-phase-branch-assumption': '存在未覆盖频点',
+        'indeterminate': '数值待定',
+        'indeterminate-singular-network-sample': '数值待定',
+    }
+    reasons = {
+        'singular-line-impedance': '线路阻抗奇异',
+        'ill-conditioned-line-impedance': '线路阻抗病态',
+        'invalid-line-admittance': '线路导纳无效',
+        'ill-conditioned-transformation': '变换矩阵病态或奇异',
+        'nonfinite-transformation': '变换结果超出数值范围',
+        'interconnection-residual': '互联残差超限',
+    }
+    def maximum(values):
+        value = max((x for x in values if x is not None and isfinite(x)), default=None)
+        return '—' if value is None else f'{value:.3e}'
+
+    rows = []
+    for mode, item in evidence['modes'].items():
+        screen = item['screening']
+        counts = screen['counts'] if screen is not None else {}
+        residuals = evidence['diagnostics']['interconnection_relative_residual'][mode]
+        conditions = evidence['diagnostics']['transformation_condition_number'][mode]
+        status = item['sampled_algebra_status']
+        unavailable = item.get('unavailable_samples')
+        if unavailable is None:
+            unavailable = [{'frequency_hz': frequency, 'reason': 'singular-line-impedance'}
+                           for frequency in evidence.get('singular_network_frequencies_hz', [])]
+        details = '、'.join(
+            f"{point['frequency_hz']:.17g} Hz {reasons.get(point['reason'], '频点不可用')}"
+            for point in unavailable
+        )
+        rows.append(
+            f"<tr><th>{escape(names.get(mode, mode))}</th>"
+            f"<td>{escape(statuses.get(status, status))}"
+            f"{'<br>' + escape(details) if details else ''}</td>"
+            f"<td>{counts.get('gain', {}).get('pass', '—')}</td>"
+            f"<td>{counts.get('phase', {}).get('pass', '—')}</td>"
+            f"<td>{counts.get('uncovered', '—')}</td>"
+            f"<td>{counts.get('indeterminate_coverage', '—')}</td>"
+            f"<td>{maximum(residuals)}</td><td>{maximum(conditions)}</td></tr>"
+        )
+    return (
+        '<h2>分散式小增益—小相位有限频点筛查</h2>'
+        f"<p>{escape(evidence['interpretation'])}</p>"
+        '<table><thead><tr><th>表述方式</th><th>网格状态</th><th>小增益通过点</th>'
+        '<th>小相位通过点</th><th>未覆盖点</th><th>待定点</th>'
+        '<th>最大互联相对残差</th><th>最高变换条件数</th></tr></thead><tbody>'
+        + ''.join(rows) + '</tbody></table>'
+    )
+
+
 def render_average_dq_report(result: dict) -> str:
     """Render a self-contained report for one 16-state average-value dq run."""
 
@@ -728,6 +815,8 @@ code {{ font-family:Consolas,monospace; font-size:10px; }} .columns {{ display:g
 <h2>模型保留项与排除项</h2><div class="columns"><div><h3>本模型保留</h3><ul>{retained}</ul></div><div><h3>本模型不包含</h3><ul>{excluded}</ul></div></div>
 <h2>闭环极点</h2><table><thead><tr><th>序号</th><th>实部 / s⁻¹</th><th>虚部 / s⁻¹</th><th>实部 / Hz</th><th>虚部 / Hz</th></tr></thead><tbody>{pole_rows}</tbody></table>
 <p>直接闭合矩阵与“变流器端口模型 + 外部线路方程”独立重组矩阵的最大逐元素误差为 {analysis['port_interconnection_max_abs_error']:.6e}。这项检查同时约束 PCC 方向、线路 dq 动态和电流正负号。</p>
+{_port_sectoriality_report(analysis)}
+{_decentralized_screening_report(analysis)}
 <h2>与三状态低频近似的层级比较</h2>
 <p>在同一工作点保持 Q–V 准稳态关系，数值求得同步刚度 Kδ={reduction['synchronizing_stiffness_pu_per_rad']:.7g} p.u./rad。三状态最右模态相对于16状态模型中匹配同步模态的振荡频率误差为 {frequency_error_text}，衰减率误差为 {decay_error_text}。{escape(reduction['interpretation'])}</p>
 <h2>非线性—线性小扰动交叉核对</h2><p>下图比较同一工作点和初始状态下的平均值非线性 ODE 与局部线性矩阵响应。两者的一致性属于实现验证，不等同于与实物或 EMT 模型的外部确认。</p>{time_chart}

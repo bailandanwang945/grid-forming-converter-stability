@@ -1,0 +1,9 @@
+.port-sectoriality-panel { padding: 20px; }
+.port-sectoriality-panel h2 { margin: 0 0 12px; font-size: 17px; }
+.port-sectoriality-panel h3 { margin: 18px 0 8px; font-size: 14px; }
+.port-sectoriality-panel > label { display: block; margin: 16px 0 8px; font-size: 12px; }
+.port-sectoriality-panel select { margin-left: 8px; padding: 6px 10px; }
+.port-sectoriality-panel .evidence-strip { display: flex; flex-wrap: wrap; gap: 12px; padding: 12px 0; }
+.port-sectoriality-panel .evidence-strip > div { flex: 1 1 150px; padding: 10px; background: #f3f7f7; border-radius: 8px; }
+.port-sectoriality-panel .evidence-strip small { display: block; margin-bottom: 6px; }
+.sector-frequency-grid textarea { font: inherit; line-height: 1.5; padding: 8px; border: 1px solid #d3dee0; border-radius: 8px; resize: vertical; }

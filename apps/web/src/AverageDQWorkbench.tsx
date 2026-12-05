@@ -31,7 +31,9 @@ import {
   runAverageDQScan,
 } from './api'
 import EChart from './EChart'
+import PortSectorialityPanel, { SectorFrequencyGrid } from './PortSectorialityPanel'
 import { CompleteAverageDQAnalysisInput, makeAverageDQCase, parseAverageDQCase } from './averageDQCase'
+import { checkCaseWorkspace, readCaseFile, type IncomingCase } from './caseImport'
 import { describeCaseInputChanges, formatCaseInputValue } from './averageDQComparison'
 
 echarts.use([HeatmapChart, LineChart, ScatterChart, GridComponent, LegendComponent, MarkLineComponent, TooltipComponent, VisualMapComponent, CanvasRenderer])
@@ -116,9 +118,29 @@ function checkWorkbenchCase(input: CompleteAverageDQAnalysisInput) {
       || topology.frame_convention_id !== parameters.frame_convention_id) {
     throw new Error('案例中的设备标识、参数组或坐标约定不一致，未导入。')
   }
+  const line = topology.lines[0]
+  const gridBus = topology.infinite_buses[0].bus_id
+  if (gridBus === converter.bus_id
+      || ![line.from_bus_id, line.to_bus_id].includes(gridBus)
+      || ![line.from_bus_id, line.to_bus_id].includes(converter.bus_id)) {
+    throw new Error('外部线路必须直接连接变流器所在母线与无穷大母线。')
+  }
+  if (topology.reference_bus_id !== gridBus) {
+    throw new Error('参考母线必须设为无穷大母线。')
+  }
+  if ((line.shunt_susceptance_pu ?? 0) !== 0) {
+    throw new Error('当前平均值 dq 模型要求外部线路的并联电纳为零。')
+  }
+  const base = topology.base_values
+  if (Math.abs(converter.rated_apparent_power_va - base.apparent_power_va) / base.apparent_power_va > 1e-9) {
+    throw new Error('变流器额定容量必须与案例功率基值一致。')
+  }
+  if (topology.buses.some(bus => Math.abs(bus.nominal_voltage_v - base.voltage_v) / base.voltage_v > 1e-9)) {
+    throw new Error('母线标称电压必须与案例电压基值一致。')
+  }
 }
 
-export default function AverageDQWorkbench() {
+export default function AverageDQWorkbench({ incomingCase }: { incomingCase?: IncomingCase | null }) {
   const [workspaceView, setWorkspaceView] = useState<'analysis' | 'studies'>('analysis')
   const [activeStudy, setActiveStudy] = useState<ResearchStudyId>('hierarchy')
   const [topology, setTopology] = useState<NetworkTopology | null>(null)
@@ -182,6 +204,10 @@ export default function AverageDQWorkbench() {
       caseImportRequest.current += 1
     }
   }, [])
+
+  useEffect(() => {
+    if (incomingCase) applyIncomingCase(incomingCase)
+  }, [incomingCase])
 
   const analysisInput = useMemo(() => topology && parameters ? {
     topology,
@@ -396,33 +422,43 @@ export default function AverageDQWorkbench() {
     }
   }
 
+  function applyIncomingCase(incoming: IncomingCase) {
+    try {
+      checkCaseWorkspace(incoming.value, 'average-dq')
+      const parsed = parseAverageDQCase(incoming.value)
+      checkWorkbenchCase(parsed.input)
+      const input = parsed.input
+      setTopology(input.topology)
+      setParameters(input.parameters)
+      setSimulationTime(input.simulation_time_s)
+      setTimeStep(input.time_step_s)
+      setInitialAngleRad(input.initial_angle_perturbation_rad)
+      setFrequencyValues(input.frequency_values_hz)
+      setWorkspaceView('analysis')
+      invalidateAnalysis(true)
+      setCaseNotice(parsed.legacy
+        ? `已导入旧版模型「${incoming.name}」。已采用默认仿真设置，请检查后运行。`
+        : `已导入完整案例「${incoming.name}」。模型和仿真设置已恢复，请运行分析。`)
+    } catch (reason) {
+      setError(reason instanceof Error ? `导入失败：${reason.message}` : '案例导入失败，当前参数未改变。')
+    }
+  }
+
   async function importCase(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0]
-    event.target.value = ''
+    const file = event.currentTarget.files?.[0]
+    event.currentTarget.value = ''
     if (!file) return
     const request = ++caseImportRequest.current
     const revision = analysisRevision.current
     setCaseNotice('')
     try {
-      if (file.size > 2 * 1024 * 1024) throw new Error('案例文件超过 2 MiB，未导入。')
-      const parsed = parseAverageDQCase(JSON.parse(await file.text()))
-      checkWorkbenchCase(parsed.input)
+      const incoming = await readCaseFile(file)
       if (!mounted.current || request !== caseImportRequest.current) return
       if (revision !== analysisRevision.current) {
         setCaseNotice('读取文件期间参数已变化，本次导入取消；如需导入，请重新选择文件。')
         return
       }
-      const input = parsed.input
-      setTopology(clone(input.topology))
-      setParameters(clone(input.parameters))
-      setSimulationTime(input.simulation_time_s)
-      setTimeStep(input.time_step_s)
-      setInitialAngleRad(input.initial_angle_perturbation_rad)
-      setFrequencyValues(clone(input.frequency_values_hz))
-      invalidateAnalysis(true)
-      setCaseNotice(parsed.legacy
-        ? '已导入旧版模型文件：缺少仿真设置，已采用原默认值（2 s、0.002 s、0.1 mrad、31 个导纳频点）。请检查后重新运行。'
-        : '已导入完整案例。参数与仿真设置已恢复，请重新运行；导入文件不作为计算结果。')
+      applyIncomingCase(incoming)
     } catch (reason) {
       if (mounted.current && request === caseImportRequest.current && revision === analysisRevision.current) {
         setError(reason instanceof Error ? `导入失败：${reason.message}` : '案例导入失败，当前参数未改变。')
@@ -472,7 +508,14 @@ export default function AverageDQWorkbench() {
 
   async function analyze() {
     if (!analysisInput || analysisBusy.current) return
-    const snapshot = clone(analysisInput)
+    let snapshot: CompleteAverageDQAnalysisInput
+    try {
+      snapshot = makeAverageDQCase(analysisInput).input
+      checkWorkbenchCase(snapshot)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : '输入参数无效。')
+      return
+    }
     const revision = analysisRevision.current
     const request = ++analysisRequest.current
     analysisBusy.current = true
@@ -615,23 +658,33 @@ export default function AverageDQWorkbench() {
     if (!result || !completedInput) return
     const snapshot = clone(completedInput)
     const revision = analysisRevision.current
+    const analysis = analysisRequest.current
     const reportWindow = window.open('', '_blank')
     try {
       const html = await getAverageDQReportHtml(snapshot)
+      if (!mounted.current || revision !== analysisRevision.current || analysis !== analysisRequest.current) {
+        reportWindow?.close()
+        return
+      }
       if (reportWindow) {
         reportWindow.document.open()
         reportWindow.document.write(html)
         reportWindow.document.close()
-      } else download('average-dq-analysis-report.html', html, 'text/html')
+      } else download(`${snapshot.topology?.id ?? 'average-dq'}-report.html`, html, 'text/html')
     } catch (reason) {
       reportWindow?.close()
-      if (mounted.current && revision === analysisRevision.current) {
+      if (mounted.current && revision === analysisRevision.current && analysis === analysisRequest.current) {
         setError(reason instanceof Error ? reason.message : '报告生成失败')
       }
     }
   }
 
-  if (!topology || !parameters) return <main><div className="panel empty-state"><Activity size={34}/><h2>正在载入平均值模型</h2>{error && <p className="error">{error}</p>}</div></main>
+  if (!topology || !parameters) return <main><div className="panel empty-state">
+    <Activity size={34}/><h2>{error ? '平均值模型尚未载入' : '正在载入平均值模型'}</h2>
+    {error && <p className="error" role="alert">{error}</p>}
+    <button type="button" onClick={() => caseImportRef.current?.click()}><FileUp size={16}/>导入案例</button>
+    <input ref={caseImportRef} data-testid="average-dq-case-import" type="file" accept=".json,application/json" hidden onChange={importCase}/>
+  </div></main>
   const converter = topology.grid_forming_converters[0]
   const line = topology.lines[0]
   const stable = result?.result.stability === 'stable'
@@ -692,13 +745,14 @@ export default function AverageDQWorkbench() {
           </div>
         </details>
         <details>
-          <summary><span>仿真设置</span><small>3 项</small></summary>
+          <summary><span>仿真设置</span><small>4 项</small></summary>
           <div className="parameter-grid">
             <label>仿真时长 <span>/ s</span><input aria-label="仿真时长" type="number" step="0.2" value={simulationTime} onChange={event => { setSimulationTime(Number(event.target.value)); invalidateAnalysis() }}/></label>
             <label>输出采样间隔 <span>/ s</span><input aria-label="输出采样间隔" type="number" min="0.0001" max="0.1" step="0.001" value={timeStep} onChange={event => { setTimeStep(Number(event.target.value)); invalidateAnalysis() }}/></label>
             <label>初始相角 <span>/ mrad</span><input aria-label="初始相角扰动" type="number" step="0.05" value={initialAngleRad * 1000} onChange={event => { setInitialAngleRad(Number(event.target.value) / 1000); invalidateAnalysis() }}/></label>
           </div>
           <p className="scope-note">导纳频率网格：{frequencyValues.length} 点，{frequencyValues[0]} 至 {frequencyValues[frequencyValues.length - 1]} Hz。导入与保存会保留完整网格。</p>
+          <SectorFrequencyGrid values={frequencyValues} onApply={values => { setFrequencyValues(values); invalidateAnalysis() }}/>
         </details>
       </div>
       <button className="primary-analysis-button" onClick={analyze} disabled={running}><Play size={17} fill="currentColor"/>{running ? '正在求工作点并积分…' : '运行平均值 dq 分析'}</button>
@@ -708,7 +762,7 @@ export default function AverageDQWorkbench() {
       {caseNotice && <p className="scope-note" role="status" data-testid="average-dq-case-notice">{caseNotice}</p>}
       <p className="scope-note">参数变化会使旧结果失效。层级扫描使用当前模型，其余研究任务使用各自冻结的锚点。</p>
       {inputModified && <p className="scope-note" role="status" data-testid="average-dq-input-modified">{running ? '参数已修改；当前请求的结果不会用于新参数。请求结束后请重新运行。' : '参数已修改，请重新运行分析。'}</p>}
-      {error && <p className="error">{error}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
     </aside>
 
     <section className="workspace">
@@ -840,6 +894,61 @@ export default function AverageDQWorkbench() {
       </div>
 
       {result ? <>
+        {result.result.port_sectoriality
+          ? <PortSectorialityPanel data={result.result.port_sectoriality}/>
+          : <p className="scope-note">本次结果未包含扇形性检查，请重启本地平台后重新运行分析。</p>}
+        {result.result.decentralized_screening && <section className="panel" data-testid="average-dq-decentralized-screening">
+          <h2>论文启发的分散式判据筛查</h2>
+          <p className="scope-note">{result.result.decentralized_screening.interpretation}</p>
+          <div className="table-scroll"><table>
+            <thead><tr><th>表述方式</th><th>有限频点覆盖</th><th>小增益通过</th><th>小相位通过</th><th>未覆盖频点</th><th>待定频点</th><th>最大互联残差</th><th>最高变换条件数</th></tr></thead>
+            <tbody>{Object.entries(result.result.decentralized_screening.modes).map(([mode, evidence]) => {
+              const screening = evidence.screening
+              const diagnostics = result.result.decentralized_screening!.diagnostics
+              const names: Record<string, string> = { 'raw-dq': '原始 dq', 'virtual-admittance': '虚拟导纳补偿', 'power-polar': '功率极坐标', 'mixed-dynamic': '混合动态整形' }
+              const maxValue = (values: Array<number | null> | undefined) => {
+                const finite = values?.filter((value): value is number => value !== null && Number.isFinite(value)) ?? []
+                return finite.length ? Math.max(...finite) : null
+              }
+              const residual = maxValue(diagnostics.interconnection_relative_residual[mode])
+              const condition = maxValue(diagnostics.transformation_condition_number[mode])
+              const statusLabels: Record<string, string> = {
+                'gain-covered-on-grid': '所列频点均由小增益覆盖',
+                'covered-on-grid-under-phase-branch-assumption': '在相位分支假设下覆盖所列频点',
+                'not-covered-on-grid-under-phase-branch-assumption': '存在未覆盖频点',
+                'indeterminate': '数值待定',
+                'indeterminate-singular-network-sample': '数值待定',
+              }
+              const reasonLabels: Record<string, string> = {
+                'singular-line-impedance': '线路阻抗奇异',
+                'ill-conditioned-line-impedance': '线路阻抗病态',
+                'invalid-line-admittance': '线路导纳无效',
+                'ill-conditioned-transformation': '变换矩阵病态或奇异',
+                'nonfinite-transformation': '变换结果超出数值范围',
+                'interconnection-residual': '互联残差超限',
+              }
+              const unavailable = evidence.unavailable_samples ??
+                result.result.decentralized_screening!.singular_network_frequencies_hz
+                  .map(frequency_hz => ({ frequency_hz, reason: 'singular-line-impedance' }))
+              const status = evidence.sampled_algebra_status
+              const total = result.result.decentralized_screening!.frequencies_hz.length
+              return <tr key={mode}>
+                <th>{names[mode] ?? mode}</th>
+                <td>{statusLabels[status] ?? status}
+                  {unavailable.map(point => <div key={point.frequency_hz}>
+                    {point.frequency_hz} Hz {reasonLabels[point.reason] ?? '频点不可用'}
+                  </div>)}
+                </td>
+                <td>{screening?.counts.gain.pass ?? '—'} / {total}</td>
+                <td>{screening?.counts.phase.pass ?? '—'} / {total}</td>
+                <td>{screening?.counts.uncovered ?? '—'}</td>
+                <td>{screening?.counts.indeterminate_coverage ?? '—'}</td>
+                <td>{residual === null ? '—' : residual.toExponential(2)}</td>
+                <td>{condition === null ? '—' : condition.toExponential(2)}</td>
+              </tr>
+            })}</tbody>
+          </table></div>
+        </section>}
         <div className="metrics four">
           <article className={stable ? 'metric good' : 'metric bad'}>{stable ? <CircleCheck/> : <ShieldAlert/>}<div><small>16 状态闭环极点</small><strong>{result.result.stability === 'stable' ? '参考稳定' : result.result.stability === 'marginal' ? '临界' : '参考失稳'}</strong><p>主导实部 {result.result.dominant_mode.real_hz.toFixed(6)} Hz</p></div></article>
           <article className="metric neutral"><Gauge/><div><small>主导振荡频率</small><strong>{result.result.dominant_mode.oscillation_frequency_hz.toFixed(4)} Hz</strong><p>由直接闭合矩阵得到</p></div></article>

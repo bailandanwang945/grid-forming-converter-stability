@@ -1,16 +1,20 @@
+import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import {
   ArrowRight,
   BookOpenCheck,
+  FileUp,
   Grid3X3,
   Network,
   ShieldCheck,
   SlidersHorizontal,
 } from 'lucide-react'
+import { caseWorkspace, exampleCases, readCaseFile, type IncomingCase } from './caseImport'
 
 export type AnalysisWorkspace = 'paper' | 'comparison' | 'model' | 'average-dq'
 
 interface WorkspaceOverviewProps {
   onNavigate: (workspace: AnalysisWorkspace) => void
+  onOpenCase: (workspace: 'model' | 'average-dq', incoming: IncomingCase) => void
 }
 
 const workflows = [
@@ -56,7 +60,28 @@ const workflows = [
   },
 ]
 
-export default function WorkspaceOverview({ onNavigate }: WorkspaceOverviewProps) {
+export default function WorkspaceOverview({ onNavigate, onOpenCase }: WorkspaceOverviewProps) {
+  const input = useRef<HTMLInputElement>(null)
+  const revision = useRef(0)
+  const [error, setError] = useState('')
+  useEffect(() => () => { revision.current += 1 }, [])
+
+  async function importFile(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0]
+    event.currentTarget.value = ''
+    if (!file) return
+    const request = ++revision.current
+    setError('')
+    try {
+      const incoming = await readCaseFile(file)
+      if (request === revision.current) onOpenCase(caseWorkspace(incoming.value), incoming)
+    } catch (reason) {
+      if (request === revision.current) {
+        setError(reason instanceof Error ? reason.message : '无法读取案例文件。')
+      }
+    }
+  }
+
   return <main className="overview-main" data-testid="workspace-overview">
     <section className="overview-hero">
       <div>
@@ -74,6 +99,14 @@ export default function WorkspaceOverview({ onNavigate }: WorkspaceOverviewProps
         <li><span>2</span><div><b>运行分析</b><small>计算判据、极点或响应</small></div></li>
         <li><span>3</span><div><b>核对结果</b><small>查看依据并导出报告</small></div></li>
       </ol>
+    </section>
+
+    <section className="case-entry" aria-label="打开案例">
+      <button type="button" onClick={() => input.current?.click()}><FileUp size={16}/>导入模型或案例</button>
+      <button type="button" className="secondary-button" onClick={() => onOpenCase('model', exampleCases.model)}><Network size={16}/>Sienna 低频网络</button>
+      <button type="button" className="secondary-button" onClick={() => onOpenCase('average-dq', exampleCases['average-dq'])}><SlidersHorizontal size={16}/>Sienna 平均值 dq</button>
+      <input type="file" accept=".json,application/json" hidden ref={input} data-testid="overview-case-import" onChange={importFile}/>
+      {error && <p className="error" role="alert">{error}</p>}
     </section>
 
     <div className="overview-section-title">
